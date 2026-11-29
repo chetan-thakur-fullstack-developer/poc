@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import {
   LayoutDashboard,
   CreditCard,
@@ -17,8 +18,14 @@ import {
   Sparkles
 } from 'lucide-react';
 
+/**
+ * Sidebar component providing conditional navigation based on user role (demo vs real user).
+ * Tax and Credit tabs are shown for demo users and hidden for real users.
+ * @returns {JSX.Element} The rendered sidebar
+ */
 export const Sidebar = () => {
   const { currentTab, setCurrentTab, accountsData, transactions, openModal } = useApp();
+  const { isDemoUser } = useAuth();
   const [isCollapsed, setIsCollapsed] = useState(() => {
     return localStorage.getItem('ew_sidebar_collapsed') === 'true';
   });
@@ -48,8 +55,10 @@ export const Sidebar = () => {
       items: [
         { id: 'tab-expenses', label: 'Budget & Spend', icon: Wallet },
         { id: 'tab-goals', label: 'Goals', icon: Target },
-        { id: 'tab-tax', label: 'Tax Savings', icon: Calculator },
-        { id: 'tab-credit', label: 'Credit Health', icon: ShieldCheck },
+        ...(isDemoUser ? [
+          { id: 'tab-tax', label: 'Tax Savings', icon: Calculator },
+          { id: 'tab-credit', label: 'Credit Health', icon: ShieldCheck }
+        ] : []),
         { id: 'tab-blueprint', label: 'Calculators & FIRE', icon: Zap }
       ]
     },
@@ -140,7 +149,6 @@ export const Sidebar = () => {
 
       {/* Sidebar Footer & Collapse Toggle */}
       <div className="p-3 border-t border-[var(--border)] bg-[var(--surface-2)]/50 space-y-2.5">
-        {/* Collapse / Expand Toggle Button */}
         <button
           onClick={() => {
             const next = !isCollapsed;
@@ -173,7 +181,6 @@ export const Sidebar = () => {
         )}
       </div>
 
-      {/* Global State-Driven Floating Tooltip */}
       {hoveredItem && isCollapsed && (
         <div
           className="fixed left-20 ml-1 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--text-1)] text-xs font-extrabold tracking-tight whitespace-nowrap shadow-2xl z-[300] backdrop-blur-md pointer-events-none animate-in fade-in duration-100"

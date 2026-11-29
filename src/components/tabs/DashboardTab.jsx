@@ -99,7 +99,7 @@ export const DashboardTab = () => {
               </span>
             </div>
             <h2 className="text-xl sm:text-3xl font-black text-[var(--text-1)] tracking-tight">
-              Welcome back, {userName} 👋
+              Welcome, {userName} 👋
             </h2>
             <p className="text-xs text-[var(--text-2)] font-medium leading-relaxed max-w-xl">
               Your net worth is up <strong className="text-emerald-400 font-bold">14.8% ({timeFrame.toUpperCase()})</strong>. All synced accounts and active milestones are up to date.

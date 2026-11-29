@@ -119,10 +119,15 @@ const makeClient = (url, key) => {
         body: JSON.stringify({ email, password, data: options?.data || {} })
       });
       if (r.error) return r;
-      if (r.data?.access_token) {
-        const session = { ...r.data, expires_at: Date.now() / 1000 + (r.data.expires_in || 3600) };
+      const token = r.data?.access_token || r.data?.session?.access_token;
+      const user = r.data?.user || r.data?.session?.user;
+      if (token && user) {
+        const session = { ...r.data, access_token: token, user, expires_at: Date.now() / 1000 + (r.data.expires_in || 3600) };
         localStorage.setItem('ew_sb_session', JSON.stringify(session));
-        return { data: { user: r.data.user, session }, error: null };
+        return { data: { user, session }, error: null };
+      }
+      if (user) {
+        return { data: { user, session: null }, error: null };
       }
       return { data: r.data, error: null };
     },

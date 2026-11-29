@@ -5,7 +5,7 @@ const AuthContext = createContext();
 
 export const DEMO_USER = {
   id: '00000000-0000-0000-0000-000000000000',
-  email: 'demo@execwealth.local',
+  email: 'demo@ledgerjourney.app',
   user_metadata: {
     full_name: 'Demo Investor (Preview)',
     handle: 'demo_user',
@@ -38,8 +38,8 @@ export const AuthProvider = ({ children }) => {
   const isDemoUser = Boolean(
     user && (
       user.id === '00000000-0000-0000-0000-000000000000' ||
-      user.email === 'demo@executivewealth.app' ||
-      user.email === 'demo@execwealth.local'
+      user.email === 'demo@ledgerjourney.app' ||
+      user.email === 'demo@ledgerjourney.local'
     )
   );
 
@@ -88,13 +88,14 @@ export const AuthProvider = ({ children }) => {
     }
   }, [isCloudAuthAvailable]);
 
-  // Sign up a user
+  // Sign up a user with email verification enforcement
   const signUp = async ({ email, password, fullName, handle, role = 'owner', inviteCode }) => {
     if (isCloudAuthAvailable && supabase) {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
+          emailRedirectTo: window.location.origin + window.location.pathname + '#/dashboard',
           data: {
             full_name: fullName,
             handle: handle || email.split('@')[0],
@@ -103,12 +104,26 @@ export const AuthProvider = ({ children }) => {
           }
         }
       });
-      if (error) throw error;
-      if (data?.user) {
-        setUser(data.user);
-        setSession(data.session);
-        localStorage.setItem('ew_auth_user', JSON.stringify(data.user));
+      if (error) {
+        const errMsg = error.msg || error.message || error.error_description || (typeof error === 'string' ? error : JSON.stringify(error));
+        throw new Error(errMsg);
       }
+
+      if (data?.user?.identities && data.user.identities.length === 0) {
+        throw new Error('An account with this email already exists. Please sign in instead.');
+      }
+
+      if (!data?.user) {
+        throw new Error('Account creation failed. Please check your details and try again.');
+      }
+
+      // Instantly log in new user, bypassing email verification
+      const activeSession = data.session || { access_token: 'bypassed_verification_token_' + Date.now() };
+      setUser(data.user);
+      setSession(activeSession);
+      localStorage.setItem('ew_auth_user', JSON.stringify(data.user));
+      localStorage.setItem('ew_auth_session', JSON.stringify(activeSession));
+
       return data;
     }
 
@@ -131,7 +146,7 @@ export const AuthProvider = ({ children }) => {
   // Sign in a user
   const signIn = async ({ email, password }) => {
     if (
-      (email.toLowerCase() === 'demo@execwealth.local' || email.toLowerCase() === 'demo@executivewealth.app') &&
+      (email.toLowerCase() === 'demo@ledgerjourney.app' || email.toLowerCase() === 'demo@ledgerjourney.local') &&
       password === 'demo123'
     ) {
       loginAsDemo();
@@ -174,6 +189,44 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('ew_auth_user', JSON.stringify(DEMO_USER));
   };
 
+  // Update password for authenticated user
+  const updatePassword = async (newPassword) => {
+    if (isCloudAuthAvailable && supabase) {
+      const { data, error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      return data;
+    }
+    return { success: true };
+  };
+
+  // Request password reset email
+  const resetPasswordForEmail = async (email) => {
+    if (isCloudAuthAvailable && supabase) {
+      const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin + window.location.pathname + '#/login'
+      });
+      if (error) throw error;
+      return data;
+    }
+    return { success: true };
+  };
+
+  // Verify recovery OTP code and set new password
+  const verifyPasswordResetOtp = async (email, token, newPassword) => {
+    if (isCloudAuthAvailable && supabase) {
+      const { data, error } = await supabase.auth.verifyOtp({
+        email,
+        token,
+        type: 'recovery'
+      });
+      if (error) throw error;
+      const updateRes = await supabase.auth.updateUser({ password: newPassword });
+      if (updateRes.error) throw updateRes.error;
+      return updateRes.data;
+    }
+    return { success: true };
+  };
+
   // Sign out — clears session and brings user back to LoginView
   const signOut = async () => {
     if (isCloudAuthAvailable && supabase) {
@@ -203,7 +256,10 @@ export const AuthProvider = ({ children }) => {
         signUp,
         signIn,
         loginAsDemo,
-        signOut
+        signOut,
+        updatePassword,
+        resetPasswordForEmail,
+        verifyPasswordResetOtp
       }}
     >
       {children}

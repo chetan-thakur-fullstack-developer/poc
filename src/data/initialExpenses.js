@@ -141,11 +141,11 @@ export const initialExpensesData = {
 export const getCleanExpenses = () => ({
   monthlyBudget: 0,
   categories: [
-    { id: "cat_groceries", label: "Groceries", color: "#10B981", icon: "shopping-cart", limit: 800 },
-    { id: "cat_dining", label: "Dining & Restaurants", color: "#F59E0B", icon: "utensils", limit: 500 },
-    { id: "cat_subs", label: "Subscriptions & SaaS", color: "#8B5CF6", icon: "repeat", limit: 150 },
-    { id: "cat_shopping", label: "Shopping & Retail", color: "#3B82F6", icon: "shopping-bag", limit: 600 },
-    { id: "cat_transport", label: "Transport & Gas", color: "#EC4899", icon: "car", limit: 300 }
+    { id: "cat_groceries", label: "Groceries", color: "#10B981", icon: "shopping-cart", limit: 0 },
+    { id: "cat_dining", label: "Dining & Restaurants", color: "#F59E0B", icon: "utensils", limit: 0 },
+    { id: "cat_subs", label: "Subscriptions & SaaS", color: "#8B5CF6", icon: "repeat", limit: 0 },
+    { id: "cat_shopping", label: "Shopping & Retail", color: "#3B82F6", icon: "shopping-bag", limit: 0 },
+    { id: "cat_transport", label: "Transport & Gas", color: "#EC4899", icon: "car", limit: 0 }
   ],
   cards: [],
   transactions: [],

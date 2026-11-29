@@ -15,6 +15,8 @@ export const CreateGoalModal = () => {
     setFormType,
     formTarget,
     setFormTarget,
+    formCurrent,
+    setFormCurrent,
     formDate,
     setFormDate,
     formAccountId,
@@ -120,6 +122,20 @@ export const CreateGoalModal = () => {
               </div>
               <div>
                 <label className="block text-xs font-bold text-[var(--text-2)] mb-1.5">
+                  Current Saved ($)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="0"
+                  value={formCurrent}
+                  onChange={(e) => setFormCurrent(e.target.value)}
+                  className="input-field text-xs font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[var(--text-2)] mb-1.5">
                   {formType === 'paydown' ? 'Target Payoff Date' : 'Target Date'}
                 </label>
                 <input
@@ -129,15 +145,16 @@ export const CreateGoalModal = () => {
                   className="input-field text-xs font-mono"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-bold text-[var(--text-2)] mb-1.5">Theme Color</label>
-                <input
-                  type="color"
-                  value={formColor}
-                  onChange={(e) => setFormColor(e.target.value)}
-                  className="input-field cursor-pointer h-[42px] p-1"
-                />
-              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[var(--text-2)] mb-1.5">Theme Color</label>
+              <input
+                type="color"
+                value={formColor}
+                onChange={(e) => setFormColor(e.target.value)}
+                className="input-field cursor-pointer h-[38px] p-1 w-full"
+              />
             </div>
 
             {/* Link Existing Account */}

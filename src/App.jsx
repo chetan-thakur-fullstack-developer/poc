@@ -31,9 +31,13 @@ import { CreateGoalModal } from './components/modals/CreateGoalModal.jsx';
 import { GoalDetailModal } from './components/modals/GoalDetailModal.jsx';
 import { AddDepositModal } from './components/AddDepositModal.jsx';
 
+/**
+ * Main application component managing conditional tab rendering based on auth/demo state.
+ * @returns {JSX.Element} The rendered application
+ */
 export const App = () => {
   const { currentTab, modals, closeModal } = useApp();
-  const { user } = useAuth();
+  const { user, isDemoUser } = useAuth();
   const mainScrollRef = React.useRef(null);
 
   React.useEffect(() => {
@@ -53,6 +57,11 @@ export const App = () => {
   }
 
   const renderActiveTab = () => {
+    // If real user tries to access tax or credit tabs, default to Dashboard
+    if (!isDemoUser && (currentTab === 'tab-tax' || currentTab === 'tab-credit')) {
+      return <DashboardTab />;
+    }
+
     switch (currentTab) {
       case 'tab-dashboard':
         return <DashboardTab />;

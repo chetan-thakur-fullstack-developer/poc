@@ -253,149 +253,13 @@ export const AppProvider = ({ children }) => {
       const a = localStorage.getItem('ew_demo_accounts');
       const e = localStorage.getItem('ew_demo_expenses');
       const t = localStorage.getItem('ew_demo_transactions');
+      const g = localStorage.getItem('ew_demo_goals');
 
       setPortfolioData(p ? JSON.parse(p) : portfolioJson);
       setAccountsData(a ? JSON.parse(a) : accountsJson);
       setExpensesData(e ? JSON.parse(e) : expenseJson);
       setTransactions(t ? JSON.parse(t) : [...(expenseJson.transactions || [])].sort((a, b) => new Date(b.date) - new Date(a.date)));
-    } else if (user?.id) {
-      // Real user: fetch their private data from Supabase
-      if (isSupabaseConfigured() && supabase) {
-        Promise.all([
-          supabase.from('portfolios').select('*').eq('user_id', user.id).order('year', { ascending: true }),
-          supabase.from('accounts').select('*').eq('user_id', user.id),
-          supabase.from('expenses').select('*').eq('user_id', user.id).maybeSingle(),
-          supabase.from('transactions').select('*').eq('user_id', user.id).order('date', { ascending: false })
-        ]).then(([pRes, aRes, eRes, tRes]) => {
-          // Portfolios
-          if (pRes.data && pRes.data.length > 0) {
-            setPortfolioData({
-              selectedCurrency: currentCurrency,
-              categories: pRes.data[0].categories || getCleanPortfolio().categories,
-              irsBaseLimits: pRes.data[0].irs_limits || getCleanPortfolio().irsBaseLimits,
-              defaultAccountData: pRes.data.map(r => ({
-                year: r.year,
-                salary: Number(r.salary) || 0,
-                balances: r.balances || {},
-                invested: r.invested || {},
-                contri: r.contri || {}
-              }))
-            });
-          } else {
-            const saved = localStorage.getItem(`ew_user_${user.id}_portfolio`);
-            setPortfolioData(saved ? JSON.parse(saved) : getCleanPortfolio());
-          }
-
-          // Accounts
-          if (aRes.data && aRes.data.length > 0) {
-            setAccountsData({
-              selectedCurrency: currentCurrency,
-              lastSync: new Date().toISOString(),
-              linked: aRes.data.map(a => ({
-                id: a.id,
-                name: a.name,
-                institution: a.institution,
-                type: a.type,
-                mask: a.mask,
-                balance: Number(a.balance),
-                color: a.color,
-                source: a.source,
-                lastSynced: a.last_synced,
-                mapping: a.mapping || {}
-              }))
-            });
-          } else {
-            const saved = localStorage.getItem(`ew_user_${user.id}_accounts`);
-            setAccountsData(saved ? JSON.parse(saved) : getCleanAccounts());
-          }
-
-          // Expenses
-          if (eRes.data) {
-            setExpensesData({
-              monthlyBudget: Number(eRes.data.monthly_budget) || 0,
-              categories: eRes.data.categories || getCleanExpenses().categories,
-              cards: eRes.data.cards || [],
-              selectedCurrency: eRes.data.selected_currency || currentCurrency
-            });
-          } else {
-            const saved = localStorage.getItem(`ew_user_${user.id}_expenses`);
-            setExpensesData(saved ? JSON.parse(saved) : getCleanExpenses());
-          }
-
-          // Transactions
-          if (tRes.data && tRes.data.length > 0) {
-            setTransactions(tRes.data.map(t => ({
-              id: t.id,
-              amount: Number(t.amount),
-              description: t.description,
-              cardId: t.card_id,
-              categoryId: t.category_id,
-              date: t.date,
-              isRecurring: Boolean(t.is_recurring)
-            })));
-          } else {
-            const saved = localStorage.getItem(`ew_user_${user.id}_transactions`);
-            setTransactions(saved ? JSON.parse(saved) : []);
-          }
-        }).catch(err => {
-          console.warn('Supabase fetch error for user:', err);
-        });
-      } else {
-        // Fallback local storage for user
-        const p = localStorage.getItem(`ew_user_${user.id}_portfolio`);
-        const a = localStorage.getItem(`ew_user_${user.id}_accounts`);
-        const e = localStorage.getItem(`ew_user_${user.id}_expenses`);
-        const t = localStorage.getItem(`ew_user_${user.id}_transactions`);
-
-        setPortfolioData(p ? JSON.parse(p) : getCleanPortfolio());
-        setAccountsData(a ? JSON.parse(a) : getCleanAccounts());
-        setExpensesData(e ? JSON.parse(e) : getCleanExpenses());
-        setTransactions(t ? JSON.parse(t) : []);
-      }
-    }
-  }, [user?.id, isDemoUser]);
-
-  // Persist to user-specific localStorage
-  useEffect(() => {
-    const prefix = getStoragePrefix();
-    localStorage.setItem(`${prefix}portfolio`, JSON.stringify(portfolioData));
-  }, [portfolioData, isDemoUser, user?.id]);
-
-  useEffect(() => {
-    const prefix = getStoragePrefix();
-    localStorage.setItem(`${prefix}accounts`, JSON.stringify(accountsData));
-  }, [accountsData, isDemoUser, user?.id]);
-
-  useEffect(() => {
-    const prefix = getStoragePrefix();
-    localStorage.setItem(`${prefix}expenses`, JSON.stringify(expensesData));
-  }, [expensesData, isDemoUser, user?.id]);
-
-  useEffect(() => {
-    const prefix = getStoragePrefix();
-    localStorage.setItem(`${prefix}transactions`, JSON.stringify(transactions));
-  }, [transactions, isDemoUser, user?.id]);
-
-  // Modals Visibility State
-  const [modals, setModals] = useState({
-    auth: false,
-    addAccount: false,
-    addTx: false,
-    quickAdd: false,
-    category: false,
-    commandMenu: false,
-    tour: false
-  });
-
-  const openModal = (name) => setModals(prev => ({ ...prev, [name]: true }));
-  const closeModal = (name) => setModals(prev => ({ ...prev, [name]: false }));
-
-  // Goals & Milestones State (Global root level state to prevent sidebar/header clipping)
-  const [goals, setGoals] = useState(() => {
-    try {
-      const saved = localStorage.getItem('ew_goals');
-      if (saved) return JSON.parse(saved);
-      return isDemoUser ? [
+      setGoals(g ? JSON.parse(g) : [
         {
           id: 'g_1',
           title: 'Emergency Reserve (6 Months)',
@@ -450,7 +314,219 @@ export const AppProvider = ({ children }) => {
             { id: 'tx_4', date: '2026-11-10', description: 'Credit Card Payment', amount: 800, type: 'payment', source: 'Checking' }
           ]
         }
-      ] : [];
+      ]);
+    } else if (user?.id) {
+      // Real user: fetch strictly from Supabase DB (Zero localStorage usage for real users)
+      setGoals([]);
+      if (isSupabaseConfigured() && supabase) {
+        Promise.all([
+          supabase.from('portfolios').select('*').eq('user_id', user.id).order('year', { ascending: true }),
+          supabase.from('accounts').select('*').eq('user_id', user.id),
+          supabase.from('expenses').select('*').eq('user_id', user.id).maybeSingle(),
+          supabase.from('transactions').select('*').eq('user_id', user.id).order('date', { ascending: false }),
+          supabase.from('goals').select('*').eq('user_id', user.id)
+        ]).then(([pRes, aRes, eRes, tRes, gRes]) => {
+          if (pRes.data && pRes.data.length > 0) {
+            setPortfolioData({
+              selectedCurrency: currentCurrency,
+              categories: pRes.data[0].categories || getCleanPortfolio().categories,
+              irsBaseLimits: pRes.data[0].irs_limits || getCleanPortfolio().irsBaseLimits,
+              defaultAccountData: pRes.data.map(r => ({
+                year: r.year,
+                salary: Number(r.salary) || 0,
+                balances: r.balances || {},
+                invested: r.invested || {},
+                contri: r.contri || {}
+              }))
+            });
+          } else {
+            setPortfolioData(getCleanPortfolio());
+          }
+
+          if (aRes.data && aRes.data.length > 0) {
+            setAccountsData({
+              selectedCurrency: currentCurrency,
+              lastSync: new Date().toISOString(),
+              linked: aRes.data.map(a => ({
+                id: a.id,
+                name: a.name,
+                institution: a.institution,
+                type: a.type,
+                mask: a.mask,
+                balance: Number(a.balance),
+                color: a.color,
+                source: a.source,
+                lastSynced: a.last_synced,
+                mapping: a.mapping || {}
+              }))
+            });
+          } else {
+            setAccountsData(getCleanAccounts());
+          }
+
+          if (eRes.data) {
+            setExpensesData({
+              monthlyBudget: Number(eRes.data.monthly_budget) || 3000,
+              categories: eRes.data.categories || getCleanExpenses().categories,
+              cards: eRes.data.cards || [],
+              selectedCurrency: eRes.data.selected_currency || currentCurrency
+            });
+          } else {
+            setExpensesData(getCleanExpenses());
+          }
+
+          if (tRes.data && tRes.data.length > 0) {
+            setTransactions(tRes.data.map(t => ({
+              id: t.id,
+              amount: Number(t.amount),
+              description: t.description,
+              cardId: t.card_id,
+              categoryId: t.category_id,
+              date: t.date,
+              isRecurring: Boolean(t.is_recurring)
+            })));
+          } else {
+            setTransactions([]);
+          }
+
+          if (gRes.data && gRes.data.length > 0) {
+            setGoals(gRes.data.map(g => ({
+              id: g.id,
+              title: g.title,
+              category: g.category || 'Savings',
+              type: g.type || 'save',
+              target: Number(g.target_amount) || 0,
+              current: Number(g.current_amount) || 0,
+              monthly: Number(g.monthly) || 500,
+              date: g.target_date || '2027-12-31',
+              color: g.color || '#10B981',
+              linkedAccountId: g.linked_account_id || '',
+              linkedAccountName: g.linked_account_name || 'None',
+              allocatedPct: Number(g.allocated_pct) || 0,
+              transactions: g.transactions || []
+            })));
+          } else {
+            setGoals([]);
+          }
+        }).catch(err => {
+          console.warn('Supabase fetch error for real user:', err);
+          setPortfolioData(getCleanPortfolio());
+          setAccountsData(getCleanAccounts());
+          setExpensesData(getCleanExpenses());
+          setTransactions([]);
+          setGoals([]);
+        });
+      } else {
+        setPortfolioData(getCleanPortfolio());
+        setAccountsData(getCleanAccounts());
+        setExpensesData(getCleanExpenses());
+        setTransactions([]);
+        setGoals([]);
+      }
+    }
+  }, [user?.id, isDemoUser]);
+
+  // Persist to localStorage ONLY for demo user. Real users persist directly to Supabase DB.
+  useEffect(() => {
+    if (isDemoUser) {
+      localStorage.setItem('ew_demo_portfolio', JSON.stringify(portfolioData));
+    }
+  }, [portfolioData, isDemoUser]);
+
+  useEffect(() => {
+    if (isDemoUser) {
+      localStorage.setItem('ew_demo_accounts', JSON.stringify(accountsData));
+    }
+  }, [accountsData, isDemoUser]);
+
+  useEffect(() => {
+    if (isDemoUser) {
+      localStorage.setItem('ew_demo_expenses', JSON.stringify(expensesData));
+    }
+  }, [expensesData, isDemoUser]);
+
+  useEffect(() => {
+    if (isDemoUser) {
+      localStorage.setItem('ew_demo_transactions', JSON.stringify(transactions));
+    }
+  }, [transactions, isDemoUser]);
+
+  // Modals Visibility State
+  const [modals, setModals] = useState({
+    auth: false,
+    addAccount: false,
+    addTx: false,
+    quickAdd: false,
+    category: false,
+    commandMenu: false,
+    tour: false
+  });
+
+  const openModal = (name) => setModals(prev => ({ ...prev, [name]: true }));
+  const closeModal = (name) => setModals(prev => ({ ...prev, [name]: false }));
+
+  // Goals & Milestones State (Global root level state to prevent sidebar/header clipping)
+  const [goals, setGoals] = useState(() => {
+    if (!isDemoUser) return [];
+    try {
+      const saved = localStorage.getItem('ew_demo_goals');
+      if (saved) return JSON.parse(saved);
+      return [
+        {
+          id: 'g_1',
+          title: 'Emergency Reserve (6 Months)',
+          category: 'Safety',
+          type: 'save',
+          target: 50000,
+          current: 45000,
+          monthly: 1200,
+          date: '2026-12-31',
+          color: '#10B981',
+          linkedAccountId: 'acc_1',
+          linkedAccountName: 'Ally High-Yield Savings',
+          allocatedPct: 60,
+          transactions: [
+            { id: 'tx_1', date: '2026-11-01', description: 'Monthly Auto-Deposit', amount: 1200, type: 'deposit', source: 'Ally Savings' },
+            { id: 'tx_2', date: '2026-10-01', description: 'Monthly Auto-Deposit', amount: 1200, type: 'deposit', source: 'Ally Savings' }
+          ]
+        },
+        {
+          id: 'g_2',
+          title: 'Real Estate / Vacation Home',
+          category: 'Property',
+          type: 'save',
+          target: 120000,
+          current: 78000,
+          monthly: 2500,
+          date: '2027-06-30',
+          color: '#3B82F6',
+          linkedAccountId: 'acc_2',
+          linkedAccountName: 'Marcus Invest Marcus',
+          allocatedPct: 40,
+          transactions: [
+            { id: 'tx_3', date: '2026-11-05', description: 'Bonus Deposit', amount: 2500, type: 'deposit', source: 'Manual Entry' }
+          ]
+        },
+        {
+          id: 'g_3',
+          title: 'Chase Sapphire Reserve Paydown',
+          category: 'Debt',
+          type: 'paydown',
+          target: 8500,
+          current: 2384,
+          monthly: 800,
+          date: '2026-08-30',
+          color: '#EF4444',
+          apr: 24.99,
+          minPayment: 250,
+          linkedAccountId: '',
+          linkedAccountName: 'None',
+          allocatedPct: 0,
+          transactions: [
+            { id: 'tx_4', date: '2026-11-10', description: 'Credit Card Payment', amount: 800, type: 'payment', source: 'Checking' }
+          ]
+        }
+      ];
     } catch (_) {
       return [];
     }
@@ -458,9 +534,11 @@ export const AppProvider = ({ children }) => {
 
   useEffect(() => {
     try {
-      localStorage.setItem('ew_goals', JSON.stringify(goals));
+      if (isDemoUser) {
+        localStorage.setItem('ew_demo_goals', JSON.stringify(goals));
+      }
     } catch (_) {}
-  }, [goals]);
+  }, [goals, isDemoUser]);
 
   const [detailGoal, setDetailGoal] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -473,6 +551,7 @@ export const AppProvider = ({ children }) => {
   const [formCategory, setFormCategory] = useState('Property');
   const [formType, setFormType] = useState('save');
   const [formTarget, setFormTarget] = useState('');
+  const [formCurrent, setFormCurrent] = useState('0');
   const [formDate, setFormDate] = useState('2027-12-31');
   const [formAccountId, setFormAccountId] = useState('');
   const [formAllocPct, setFormAllocPct] = useState(0);
@@ -525,6 +604,7 @@ export const AppProvider = ({ children }) => {
     setFormCategory(goalType === 'save' ? 'Property' : 'Debt');
     setFormType(goalType);
     setFormTarget('');
+    setFormCurrent('0');
     setFormDate('2027-12-31');
     setFormAccountId('');
     setFormAllocPct(0);
@@ -541,6 +621,7 @@ export const AppProvider = ({ children }) => {
     setFormCategory(goal.category);
     setFormType(goal.type || 'save');
     setFormTarget(goal.target);
+    setFormCurrent(String(goal.current || 0));
     setFormDate(goal.date);
     setFormAccountId(goal.linkedAccountId || '');
     setFormAllocPct(goal.allocatedPct || 0);
@@ -558,6 +639,7 @@ export const AppProvider = ({ children }) => {
     setFormCategory(goal.category);
     setFormType(goal.type || 'save');
     setFormTarget(goal.target);
+    setFormCurrent(String(goal.current || 0));
     setFormDate(goal.date);
     setFormMonthly(goal.monthly || 500);
     setFormColor(goal.color || (goal.type === 'paydown' ? '#EF4444' : '#10B981'));
@@ -571,6 +653,7 @@ export const AppProvider = ({ children }) => {
       setFormCategory(detailGoal.category);
       setFormType(detailGoal.type || 'save');
       setFormTarget(detailGoal.target);
+      setFormCurrent(String(detailGoal.current || 0));
       setFormDate(detailGoal.date);
       setFormMonthly(detailGoal.monthly || 500);
       setFormColor(detailGoal.color || (detailGoal.type === 'paydown' ? '#EF4444' : '#10B981'));
@@ -585,19 +668,23 @@ export const AppProvider = ({ children }) => {
     if (!formTitle || !formTarget) return;
 
     const targetVal = parseFloat(formTarget) || 0;
+    const currentVal = parseFloat(formCurrent) || 0;
     const monthlyVal = parseFloat(formMonthly) || 500;
     const linkedAccounts = accountsData?.linked || [];
 
-    let startingSaved = 0;
+    let startingSaved = currentVal;
     let linkedName = 'None';
     if (formAccountId) {
       const acc = linkedAccounts.find(a => a.id === formAccountId);
       if (acc) {
         linkedName = acc.name;
-        startingSaved = Number(acc.balance || 0) * (formAllocPct / 100);
+        if (!editingGoal && !detailGoal) {
+          startingSaved = Number(acc.balance || 0) * (formAllocPct / 100);
+        }
       }
     }
 
+    let goalToSave = null;
     if (detailGoal && isDetailEditing) {
       const updated = {
         ...detailGoal,
@@ -605,6 +692,7 @@ export const AppProvider = ({ children }) => {
         category: formCategory,
         type: formType,
         target: targetVal,
+        current: currentVal,
         monthly: monthlyVal,
         date: formDate,
         color: formColor,
@@ -615,13 +703,15 @@ export const AppProvider = ({ children }) => {
       setDetailGoal(updated);
       setIsDetailEditing(false);
       showToast(`Milestone "${formTitle}" updated successfully!`, 'success');
+      goalToSave = updated;
     } else if (editingGoal) {
-      setGoals(goals.map(g => g.id === editingGoal.id ? {
-        ...g,
+      const updated = {
+        ...editingGoal,
         title: formTitle,
         category: formCategory,
         type: formType,
         target: targetVal,
+        current: currentVal,
         monthly: monthlyVal,
         date: formDate,
         color: formColor,
@@ -630,9 +720,11 @@ export const AppProvider = ({ children }) => {
         allocatedPct: formAccountId ? formAllocPct : 0,
         apr: formType === 'paydown' ? parseFloat(formApr) || 0 : undefined,
         minPayment: formType === 'paydown' ? parseFloat(formMinPayment) || 0 : undefined
-      } : g));
+      };
+      setGoals(goals.map(g => g.id === editingGoal.id ? updated : g));
       showToast(`Goal "${formTitle}" updated successfully!`, 'success');
       setShowCreateModal(false);
+      goalToSave = updated;
     } else {
       const newGoal = {
         id: `g_${Date.now()}`,
@@ -656,6 +748,38 @@ export const AppProvider = ({ children }) => {
       setGoals([newGoal, ...goals]);
       showToast(formType === 'paydown' ? `💳 Debt liability "${formTitle}" added successfully!` : `🎉 Goal locked in! You're officially on the path to your ${formTitle}.`, 'success');
       setShowCreateModal(false);
+      goalToSave = newGoal;
+    }
+
+    if (user?.id && !isDemoUser && isSupabaseConfigured() && supabase && goalToSave) {
+      supabase.from('goals').upsert({
+        id: goalToSave.id,
+        user_id: user.id,
+        title: goalToSave.title,
+        category: goalToSave.category,
+        type: goalToSave.type,
+        target_amount: goalToSave.target,
+        current_amount: goalToSave.current,
+        target_date: goalToSave.date,
+        color: goalToSave.color,
+        monthly: goalToSave.monthly,
+        linked_account_id: goalToSave.linkedAccountId,
+        linked_account_name: goalToSave.linkedAccountName,
+        allocated_pct: goalToSave.allocatedPct,
+        apr: goalToSave.apr,
+        min_payment: goalToSave.minPayment,
+        transactions: goalToSave.transactions || []
+      }).then(({ error }) => {
+        if (error) {
+          console.error('Supabase goal save error:', error);
+          showToast('Failed to save goal to cloud: ' + error.message, 'error');
+        } else {
+          showToast('Goal synchronized to cloud successfully!', 'success');
+        }
+      }).catch(err => {
+        console.error('Supabase goal save exception:', err);
+        showToast('Failed to save goal to cloud: ' + err.message, 'error');
+      });
     }
   };
 
@@ -667,7 +791,7 @@ export const AppProvider = ({ children }) => {
     const newGoal = {
       id: `g_${Date.now()}`,
       ...tpl,
-      current: tpl.current || 0,
+      current: 0,
       allocatedPct: 0,
       transactions: []
     };
@@ -820,7 +944,6 @@ export const AppProvider = ({ children }) => {
 
       const userId = user?.id || (isDemoUser ? '00000000-0000-0000-0000-000000000000' : 'demo_user_001');
 
-      // 1. Direct Supabase sync
       if (isSupabaseConfigured() && supabase) {
         let errorOccurred = false;
         try {
@@ -879,22 +1002,16 @@ export const AppProvider = ({ children }) => {
         localStorage.setItem('ew_last_sync', now);
 
         if (!errorOccurred) {
-          showToast(isDemoUser ? 'Demo data synced to sandbox' : 'Your personal data is synced with Supabase!', 'success');
+          showToast('Successfully synchronized directly with Supabase!', 'success');
         } else {
           showToast('Saved locally. Ensure database tables exist in Supabase.', 'info');
         }
       } else {
-        // 2. Try Node.js API server
-        const result = await api.syncAll(payload, userId, session?.access_token);
+        await api.syncAll(payload, userId, session?.access_token);
         const now = new Date().toLocaleTimeString();
         setLastSyncTime(now);
         localStorage.setItem('ew_last_sync', now);
-
-        if (result && result.synced) {
-          showToast('Data securely synchronized with Supabase!', 'success');
-        } else {
-          showToast('Saved locally.', 'info');
-        }
+        showToast('Saved to local storage.', 'info');
       }
     } catch (err) {
       console.warn('Sync notice:', err);
@@ -919,11 +1036,8 @@ export const AppProvider = ({ children }) => {
 
     showToast(`Account "${newAccount.name}" added successfully`, 'success');
 
-    if (user?.id && !isDemoUser && isSupabaseConfigured() && supabase) {
-      supabase.from('accounts').upsert({
-        ...accountWithId,
-        user_id: user.id
-      }).catch(() => {});
+    if (user?.id && !isDemoUser) {
+      api.saveAccount(accountWithId, user.id, session?.access_token).catch(() => {});
     }
   };
 
@@ -1192,11 +1306,47 @@ export const AppProvider = ({ children }) => {
     showToast('Workspace reset to clean slate ($0 / empty)', 'success');
   };
 
+  // Delete all user data from Supabase (preserving login info) or demo workspace
+  const deleteAllUserData = async () => {
+    if (isDemoUser) {
+      resetToCleanWorkspace();
+      return;
+    }
+    const cleanP = getCleanPortfolio();
+    const cleanA = getCleanAccounts();
+    const cleanE = getCleanExpenses();
+    setPortfolioData(cleanP);
+    setAccountsData(cleanA);
+    setExpensesData(cleanE);
+    setTransactions([]);
+    setGoals([]);
+    setWorkspaceResetKey(prev => prev + 1);
+
+    if (isSupabaseConfigured() && supabase && user?.id) {
+      try {
+        await Promise.all([
+          supabase.from('portfolios').delete().eq('user_id', user.id),
+          supabase.from('accounts').delete().eq('user_id', user.id),
+          supabase.from('expenses').delete().eq('user_id', user.id),
+          supabase.from('transactions').delete().eq('user_id', user.id),
+          supabase.from('goals').delete().eq('user_id', user.id)
+        ]);
+        showToast('All your financial records deleted from LedgerJourney successfully (Login preserved).', 'success');
+      } catch (err) {
+        console.error('Failed to delete user records from LedgerJourney:', err);
+        showToast('Failed to delete Supabase records: ' + err.message, 'error');
+      }
+    } else {
+      showToast('All data wiped to clean slate.', 'success');
+    }
+  };
+
   return (
     <AppContext.Provider
       value={{
         theme,
         setTheme,
+        isDemoUser,
         currentTab,
         setCurrentTab,
         currentCurrency,
@@ -1264,6 +1414,8 @@ export const AppProvider = ({ children }) => {
         setFormType,
         formTarget,
         setFormTarget,
+        formCurrent,
+        setFormCurrent,
         formDate,
         setFormDate,
         formAccountId,
@@ -1298,7 +1450,8 @@ export const AppProvider = ({ children }) => {
         lastSyncTime,
         syncToCloud,
         loadDemoTemplate,
-        resetToCleanWorkspace
+        resetToCleanWorkspace,
+        deleteAllUserData
       }}
     >
       {children}

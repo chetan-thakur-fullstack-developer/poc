@@ -2,6 +2,13 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext.jsx';
 import { Sparkles, ArrowRight, X, ShieldCheck, TrendingUp, LayoutDashboard, Zap } from 'lucide-react';
 
+/**
+ * TourModal component guiding new users through the application tabs with unblurred, clear background visibility.
+ * @param {Object} props
+ * @param {boolean} props.isOpen - Whether the tour modal is open
+ * @param {function} props.onClose - Callback when tour is closed
+ * @returns {JSX.Element|null} The rendered tour modal
+ */
 export const TourModal = ({ isOpen, onClose }) => {
   const { setCurrentTab } = useApp();
   const [step, setStep] = useState(0);
@@ -10,7 +17,7 @@ export const TourModal = ({ isOpen, onClose }) => {
 
   const tourSteps = [
     {
-      title: 'Welcome to Executive Wealth OS 💎',
+      title: 'Welcome to LedgerJourney 💎',
       desc: 'Your command center for executive-grade personal finance. Designed for absolute clarity, high-speed tracking, and privacy.',
       tab: 'tab-dashboard',
       badge: 'Step 1 of 4: Dashboard Overview',
@@ -35,7 +42,7 @@ export const TourModal = ({ isOpen, onClose }) => {
     },
     {
       title: 'FIRE & Financial Calculators ⚡',
-      desc: 'Simulate retirement horizons, mortgage payoff schedules, and inflation purchasing power using 9 professional calculators.',
+      desc: 'Simulate retirement horizons, mortgage payoff schedules, and inflation purchasing power using professional calculators.',
       tab: 'tab-blueprint',
       badge: 'Step 4 of 4: Advanced Modeling',
       icon: Zap,
@@ -65,8 +72,8 @@ export const TourModal = ({ isOpen, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="card w-full max-w-lg p-6 sm:p-8 space-y-6 bg-[var(--app-bg-2)] border border-emerald-500/30 shadow-2xl relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-in fade-in duration-200 pointer-events-none">
+      <div className="card w-full max-w-lg p-6 sm:p-8 space-y-6 bg-[var(--app-bg-2)] border border-emerald-500/30 shadow-2xl relative pointer-events-auto">
         <button
           onClick={onClose}
           className="absolute top-5 right-5 p-2 rounded-xl bg-[var(--surface-2)] text-[var(--text-3)] hover:text-[var(--text-1)] cursor-pointer"

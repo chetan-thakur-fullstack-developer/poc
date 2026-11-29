@@ -8,7 +8,7 @@ import { Plus, Link2, Layers, TrendingUp, TrendingDown, Pencil, AlertCircle, Shi
 export const AccountsTab = () => {
   const { accountsData, setAccountsData, transactions, formatMoney, openModal, deleteAccount, syncToCloud, isSyncing, showToast } = useApp();
   const [filter, setFilter] = useState('all');
-  const [monthlySavingsInput, setMonthlySavingsInput] = useState(1500);
+  const [monthlySavingsInput, setMonthlySavingsInput] = useState(0);
   const [openRowMenuId, setOpenRowMenuId] = useState(null);
   const [menuPos, setMenuPos] = useState(null);
 
@@ -73,7 +73,7 @@ export const AccountsTab = () => {
   // Dynamic Monthly Change calculation from transactions in current month
   const currentMonthPrefix = new Date().toISOString().slice(0, 7);
   const monthlyChange = (transactions || [])
-    .filter(t => !t.isExcluded && t.date?.startsWith(currentMonthPrefix))
+    .filter(t => !t.isExcluded && (t.date ? String(t.date).slice(0, 7) === currentMonthPrefix : false))
     .reduce((sum, t) => {
       const amt = Number(t.amount) || 0;
       const isExp = t.isExpense !== undefined ? t.isExpense : (amt >= 0);
@@ -469,17 +469,27 @@ export const AccountsTab = () => {
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full lg:w-auto">
-            <div className="flex items-center justify-between sm:justify-start gap-2">
+            <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2">
               <span className="text-xs font-bold text-[var(--text-2)]">Monthly Savings:</span>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-[var(--accent)]">$</span>
+                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-indigo-400">$</span>
                 <input
                   type="number"
-                  value={monthlySavingsInput}
-                  onChange={(e) => setMonthlySavingsInput(Number(e.target.value) || 0)}
-                  className="w-32 pl-7 pr-3 py-1.5 text-xs font-bold font-mono rounded-xl bg-[var(--surface-2)] border border-[var(--border-strong)] text-[var(--text-1)] text-right outline-none focus:border-[var(--accent)] transition-all"
+                  min="0"
+                  placeholder="0"
+                  value={monthlySavingsInput === 0 ? '' : monthlySavingsInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setMonthlySavingsInput(val === '' ? 0 : Number(val) || 0);
+                  }}
+                  className="w-32 pl-6 pr-3 py-2 text-xs font-bold font-mono rounded-xl bg-[var(--surface-2)] border border-[var(--border-strong)] text-[var(--text-1)] text-right outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none shadow-sm"
                 />
               </div>
+              {monthlySavingsInput > 10000 && (
+                <span className="text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20 animate-fadeIn">
+                  ⚡ High velocity (&gt;$10k/mo)
+                </span>
+              )}
             </div>
           </div>
         </div>

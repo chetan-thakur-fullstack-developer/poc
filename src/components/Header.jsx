@@ -48,7 +48,7 @@ export const Header = () => {
   }, []);
 
   const TAB_TITLES = {
-    'tab-dashboard': 'Household Dashboard',
+    'tab-dashboard': 'Household Dashboardsss',
     'tab-accounts': 'Linked Money Accounts',
     'tab-overview': 'Portfolio & Wealth Tracker',
     'tab-transactions': 'Transactions Ledger',
@@ -279,71 +279,76 @@ export const Header = () => {
               </div>
 
               {/* Theme Switcher Section */}
-              <div className="p-2 border-b border-[var(--border)]">
-                <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-4)] mb-2 px-1">
-                  Appearance Theme
+              <div className="p-2.5 border-b border-[var(--border)]">
+                <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-4)] mb-2 px-1 flex items-center justify-between">
+                  <span>Appearance Theme</span>
+                  <span className="text-[9px] capitalize text-emerald-400 font-mono">{theme}</span>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="flex bg-[var(--surface-2)] p-1 rounded-xl border border-[var(--border)]">
                   <button
-                    onClick={() => setTheme('light')}
-                    className={`flex flex-col items-center gap-1 p-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      theme === 'light' ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40 shadow-xs' : 'bg-[var(--surface-2)] text-[var(--text-3)] hover:text-[var(--text-1)]'
+                    onClick={() => { setTheme('light'); showToast('Light mode active', 'success'); }}
+                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      theme === 'light' ? 'bg-amber-400 text-slate-950 font-black shadow-md' : 'text-[var(--text-3)] hover:text-[var(--text-1)]'
                     }`}
                   >
-                    <Sun className="w-4 h-4" />
-                    <span className="text-[10px]">Light</span>
+                    <Sun className="w-3.5 h-3.5" />
+                    <span>Light</span>
                   </button>
                   <button
-                    onClick={() => setTheme('dark')}
-                    className={`flex flex-col items-center gap-1 p-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      theme === 'dark' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40 shadow-xs' : 'bg-[var(--surface-2)] text-[var(--text-3)] hover:text-[var(--text-1)]'
+                    onClick={() => { setTheme('dark'); showToast('Dark mode active', 'success'); }}
+                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      theme === 'dark' ? 'bg-slate-800 text-white shadow-sm border border-slate-700' : 'text-[var(--text-3)] hover:text-[var(--text-1)]'
                     }`}
                   >
-                    <Moon className="w-4 h-4" />
-                    <span className="text-[10px]">Dark</span>
+                    <Moon className="w-3.5 h-3.5" />
+                    <span>Dark</span>
                   </button>
                   <button
-                    onClick={() => setTheme('glass')}
-                    className={`flex flex-col items-center gap-1 p-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      theme === 'glass' ? 'bg-purple-500/20 text-purple-400 border border-purple-500/40 shadow-xs' : 'bg-[var(--surface-2)] text-[var(--text-3)] hover:text-[var(--text-1)]'
+                    onClick={() => { setTheme('glass'); showToast('Glassmorphic mode active', 'success'); }}
+                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      theme === 'glass' ? 'bg-purple-900/60 text-purple-200 shadow-sm border border-purple-500/30' : 'text-[var(--text-3)] hover:text-[var(--text-1)]'
                     }`}
                   >
-                    <Sparkles className="w-4 h-4" />
-                    <span className="text-[10px]">Glass</span>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Glass</span>
                   </button>
                 </div>
               </div>
 
               {/* Actions & Settings */}
               <div className="py-1 space-y-0.5">
-                <button
-                  onClick={() => {
-                    loadDemoTemplate();
-                    setShowProfilePopover(false);
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer text-left"
-                >
-                  <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-xs">📥</span>
-                  <span>Load Sample Data</span>
-                </button>
-                <button
-                  onClick={() => {
-                    showConfirmModal({
-                      title: 'Reset Workspace to Clean Slate',
-                      message: 'Are you sure you want to reset your workspace? All custom accounts, transactions, and data will be permanently cleared.',
-                      confirmText: 'Reset Workspace',
-                      isDanger: true,
-                      onConfirm: () => {
-                        resetToCleanWorkspace();
+                {isDemoUser && (
+                  <>
+                    <button
+                      onClick={() => {
+                        loadDemoTemplate();
                         setShowProfilePopover(false);
-                      }
-                    });
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer text-left"
-                >
-                  <span className="w-6 h-6 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center text-xs">🔄</span>
-                  <span>Reset Workspace</span>
-                </button>
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer text-left"
+                    >
+                      <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-xs">📥</span>
+                      <span>Load Sample Data</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        showConfirmModal({
+                          title: 'Reset Workspace to Clean Slate',
+                          message: 'Are you sure you want to reset your workspace? All custom accounts, transactions, and data will be permanently cleared.',
+                          confirmText: 'Reset Workspace',
+                          isDanger: true,
+                          onConfirm: () => {
+                            resetToCleanWorkspace();
+                            setShowProfilePopover(false);
+                          }
+                        });
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer text-left"
+                    >
+                      <span className="w-6 h-6 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center text-xs">🔄</span>
+                      <span>Reset Workspace</span>
+                    </button>
+                  </>
+                )}
                 <button
                   onClick={() => {
                     setCurrentTab('tab-settings');

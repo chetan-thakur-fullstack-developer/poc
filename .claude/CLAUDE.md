@@ -8,6 +8,7 @@
   - `src/adapters/` — Database repositories, external API clients, and third-party integrations
   - `src/api/` — Route handlers, input validation, and transport-layer serialization
 - Do not update my build and deploy functionality — it works as expected and must remain untouched.
+- Alwayz think deeply and provide solution as requested in more better approach for user perspective.
 - Whenever you start any task, **state the model and provider name you are using** for that task at the top of your response aand end off your response.
 
 ---

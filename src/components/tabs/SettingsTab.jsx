@@ -20,10 +20,46 @@ export const SettingsTab = () => {
     showToast,
     loadDemoTemplate,
     resetToCleanWorkspace,
+    deleteAllUserData,
     showConfirmModal
   } = useApp();
 
-  const { user, isDemoUser, signOut } = useAuth();
+  const { user, isDemoUser, signOut, updatePassword, resetPasswordForEmail } = useAuth();
+
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+
+  const handleUpdatePassword = async () => {
+    if (!newPassword || newPassword.length < 6) {
+      showToast('Password must be at least 6 characters.', 'error');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showToast('New passwords do not match.', 'error');
+      return;
+    }
+    setUpdatingPassword(true);
+    try {
+      await updatePassword(newPassword);
+      showToast('Password updated successfully!', 'success');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      showToast(err.message || 'Failed to update password', 'error');
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
+
+  const handleRequestPasswordReset = async () => {
+    try {
+      await resetPasswordForEmail(email);
+      showToast('Password reset verification email sent!', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to send reset email', 'error');
+    }
+  };
 
   // Active Settings Sub-Tab with URL hash sync
   const [activeSection, setActiveSection] = useState(() => {
@@ -66,7 +102,7 @@ export const SettingsTab = () => {
     { id: 'appearance', label: 'Appearance', icon: '🎨', desc: 'Themes & visual density' },
     { id: 'privacy', label: 'Privacy Mode', icon: '🔒', desc: 'Mask numbers & hide balances' },
     { id: 'data', label: 'Data & Backup', icon: '💾', desc: 'Export, import & reset' },
-    { id: 'cloud', label: 'Cloud Sync', icon: '⚡', desc: 'Supabase PostgreSQL sync' },
+    { id: 'cloud', label: 'Cloud Sync', icon: '⚡', desc: 'LedgerJourney Cloud Sync' },
     { id: 'about', label: 'About', icon: 'ℹ️', desc: 'Version & local encryption' }
   ];
 
@@ -85,20 +121,23 @@ export const SettingsTab = () => {
 
   // 3. Salary & Income State
   const [annualSalary, setAnnualSalary] = useState(() => {
+    if (!isDemoUser) return 0;
     try {
-      const saved = localStorage.getItem('ew_annual_salary');
+      const saved = localStorage.getItem('ew_demo_annual_salary');
       if (saved !== null) return Number(saved) || 0;
-      return isDemoUser ? 150000 : 0;
+      return 150000;
     } catch {
-      return isDemoUser ? 150000 : 0;
+      return 150000;
     }
   });
 
   useEffect(() => {
     try {
-      localStorage.setItem('ew_annual_salary', String(annualSalary));
+      if (isDemoUser) {
+        localStorage.setItem('ew_demo_annual_salary', String(annualSalary));
+      }
     } catch {}
-  }, [annualSalary]);
+  }, [annualSalary, isDemoUser]);
   const [payFreq, setPayFreq] = useState(26);
   const [filingStatus, setFilingStatus] = useState('mfj');
   const [k401Pct, setK401Pct] = useState(10);
@@ -301,6 +340,55 @@ export const SettingsTab = () => {
                   Save Profile Changes
                 </button>
               </div>
+
+              {/* Security & Password Card (Hidden for demo users) */}
+              {!isDemoUser && (
+                <div className="card p-6 space-y-6 mt-6 border border-[var(--border)] bg-[var(--surface-2)]">
+                  <div>
+                    <h3 className="font-bold text-base text-[var(--text-1)]">Security & Password</h3>
+                    <p className="text-xs text-[var(--text-3)]">Update your account password securely.</p>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div>
+                      <label className="field-label">New Password</label>
+                      <input
+                        type="password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Min 6 characters"
+                        className="input"
+                      />
+                    </div>
+                    <div>
+                      <label className="field-label">Confirm New Password</label>
+                      <input
+                        type="password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="input"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={handleUpdatePassword}
+                        disabled={updatingPassword}
+                        className="btn btn-primary text-xs !py-2.5 !px-5 cursor-pointer"
+                      >
+                        {updatingPassword ? 'Updating...' : 'Update Password'}
+                      </button>
+                      <button
+                        onClick={handleRequestPasswordReset}
+                        className="btn btn-secondary text-xs !py-2.5 !px-4 cursor-pointer"
+                      >
+                        Send Reset Email
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -631,46 +719,91 @@ export const SettingsTab = () => {
             <div className="card p-6 space-y-6 animate-fadeIn">
               <div className="border-b border-[var(--border)] pb-4">
                 <h3 className="font-bold text-base text-[var(--text-1)]">Appearance & Visual Themes</h3>
-                <p className="text-xs text-[var(--text-3)]">Tailor the look and feel to your workspace setup.</p>
+                <p className="text-xs text-[var(--text-3)]">Tailor the look and feel to your workspace setup with crafted aesthetic palettes.</p>
               </div>
 
               <div className="space-y-4">
-                <label className="field-label">Theme Palette</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="field-label">Theme Palette Selection</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {/* Dark Mode Card */}
                   <button
                     type="button"
-                    onClick={() => { setTheme('dark'); showToast('Dark theme activated', 'info'); }}
-                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
-                      theme === 'dark' ? 'border-emerald-500 bg-emerald-500/10' : 'border-[var(--border)] bg-[var(--surface-2)]'
+                    onClick={() => { setTheme('dark'); showToast('Dark mode activated', 'success'); }}
+                    className={`relative p-5 rounded-2xl border text-left transition-all cursor-pointer overflow-hidden group hover:scale-[1.02] ${
+                      theme === 'dark'
+                        ? 'border-emerald-500 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 shadow-lg shadow-emerald-500/10 ring-2 ring-emerald-500/50'
+                        : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-slate-600'
                     }`}
                   >
-                    <div className="text-lg">🌙</div>
-                    <div className="font-bold text-xs text-[var(--text-1)] mt-1">Dark Mode</div>
-                    <p className="text-[10px] text-[var(--text-3)] mt-0.5">High contrast, deep slate tones.</p>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-lg shadow-inner">
+                        🌙
+                      </div>
+                      {theme === 'dark' && (
+                        <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] font-bold">✓</span>
+                      )}
+                    </div>
+                    <div className="font-extrabold text-sm text-[var(--text-1)]">Dark Mode</div>
+                    <p className="text-[11px] text-[var(--text-3)] mt-1 leading-relaxed">High contrast deep slate tones optimized for low-light focus.</p>
+                    <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center gap-1.5">
+                      <div className="w-3 h-3 rounded-full bg-slate-800 border border-slate-700" />
+                      <div className="w-3 h-3 rounded-full bg-emerald-500" />
+                      <div className="w-3 h-3 rounded-full bg-indigo-600" />
+                    </div>
                   </button>
 
+                  {/* Light Mode Card */}
                   <button
                     type="button"
-                    onClick={() => { setTheme('light'); showToast('Light theme activated', 'info'); }}
-                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
-                      theme === 'light' ? 'border-emerald-500 bg-emerald-500/10' : 'border-[var(--border)] bg-[var(--surface-2)]'
+                    onClick={() => { setTheme('light'); showToast('Light mode activated', 'success'); }}
+                    className={`relative p-5 rounded-2xl border text-left transition-all cursor-pointer overflow-hidden group hover:scale-[1.02] ${
+                      theme === 'light'
+                        ? 'border-emerald-500 bg-gradient-to-br from-slate-50 via-white to-slate-100 shadow-lg shadow-emerald-500/10 ring-2 ring-emerald-500/50'
+                        : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-slate-600'
                     }`}
                   >
-                    <div className="text-lg">☀️</div>
-                    <div className="font-bold text-xs text-[var(--text-1)] mt-1">Light Mode</div>
-                    <p className="text-[10px] text-[var(--text-3)] mt-0.5">Clean paper-white aesthetics.</p>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-lg shadow-sm">
+                        ☀️
+                      </div>
+                      {theme === 'light' && (
+                        <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] font-bold">✓</span>
+                      )}
+                    </div>
+                    <div className="font-extrabold text-sm text-slate-900">Light Mode</div>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">Crisp paper-white aesthetics with high readability in bright daylight.</p>
+                    <div className="mt-4 pt-3 border-t border-slate-200 flex items-center gap-1.5">
+                      <div className="w-3 h-3 rounded-full bg-white border border-slate-300" />
+                      <div className="w-3 h-3 rounded-full bg-emerald-600" />
+                      <div className="w-3 h-3 rounded-full bg-blue-600" />
+                    </div>
                   </button>
 
+                  {/* Glassmorphic Card */}
                   <button
                     type="button"
-                    onClick={() => { setTheme('glass'); showToast('Glassmorphic theme activated', 'info'); }}
-                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
-                      theme === 'glass' ? 'border-emerald-500 bg-emerald-500/10' : 'border-[var(--border)] bg-[var(--surface-2)]'
+                    onClick={() => { setTheme('glass'); showToast('Glassmorphic mode activated', 'success'); }}
+                    className={`relative p-5 rounded-2xl border text-left transition-all cursor-pointer overflow-hidden group hover:scale-[1.02] ${
+                      theme === 'glass'
+                        ? 'border-emerald-500 bg-gradient-to-br from-purple-950/40 via-slate-900 to-indigo-950/40 shadow-lg shadow-emerald-500/10 ring-2 ring-emerald-500/50'
+                        : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-slate-600'
                     }`}
                   >
-                    <div className="text-lg">🔮</div>
-                    <div className="font-bold text-xs text-[var(--text-1)] mt-1">Glassmorphic</div>
-                    <p className="text-[10px] text-[var(--text-3)] mt-0.5">Frosted glass & glowing aura.</p>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="w-10 h-10 rounded-xl bg-purple-900/40 border border-purple-500/30 flex items-center justify-center text-lg shadow-inner">
+                        🔮
+                      </div>
+                      {theme === 'glass' && (
+                        <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] font-bold">✓</span>
+                      )}
+                    </div>
+                    <div className="font-extrabold text-sm text-[var(--text-1)]">Glassmorphic</div>
+                    <p className="text-[11px] text-[var(--text-3)] mt-1 leading-relaxed">Frosted translucent glass with vibrant ambient aurora glows.</p>
+                    <div className="mt-4 pt-3 border-t border-purple-500/20 flex items-center gap-1.5">
+                      <div className="w-3 h-3 rounded-full bg-purple-900 border border-purple-700" />
+                      <div className="w-3 h-3 rounded-full bg-emerald-400" />
+                      <div className="w-3 h-3 rounded-full bg-cyan-400" />
+                    </div>
                   </button>
                 </div>
               </div>
@@ -719,7 +852,7 @@ export const SettingsTab = () => {
             <div className="card p-6 space-y-6 animate-fadeIn">
               <div className="border-b border-[var(--border)] pb-4">
                 <h3 className="font-bold text-base text-[var(--text-1)]">Data Management & Backups</h3>
-                <p className="text-xs text-[var(--text-3)]">Export your complete financial history or restore templates.</p>
+                <p className="text-xs text-[var(--text-3)]">Export your complete financial history or manage account data.</p>
               </div>
 
               <div className="space-y-4">
@@ -737,43 +870,70 @@ export const SettingsTab = () => {
                   </button>
                 </div>
 
-                {/* Restore Sample Data */}
-                <div className="p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h4 className="text-xs font-bold text-[var(--text-1)]">Load Sample Demo Template</h4>
-                    <p className="text-[11px] text-[var(--text-3)]">Populate with demo accounts, transactions, and holdings.</p>
+                {/* Restore Sample Data (Demo Only) */}
+                {isDemoUser && (
+                  <div className="p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-xs font-bold text-[var(--text-1)]">Load Sample Demo Template</h4>
+                      <p className="text-[11px] text-[var(--text-3)]">Populate with demo accounts, transactions, and holdings.</p>
+                    </div>
+                    <button
+                      onClick={loadDemoTemplate}
+                      className="btn text-xs !py-2 !px-4 border-purple-500/30 text-purple-400 hover:bg-purple-500/10 cursor-pointer"
+                    >
+                      Load Sample Data
+                    </button>
                   </div>
-                  <button
-                    onClick={loadDemoTemplate}
-                    className="btn text-xs !py-2 !px-4 border-purple-500/30 text-purple-400 hover:bg-purple-500/10 cursor-pointer"
-                  >
-                    Load Sample Data
-                  </button>
-                </div>
+                )}
 
-                {/* Reset Clean Workspace */}
-                <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h4 className="text-xs font-bold text-rose-300">Wipe to Clean Slate</h4>
-                    <p className="text-[11px] text-rose-400/80">Clears sample data and returns to an empty personal workspace.</p>
+                {/* Reset Clean Workspace / Delete User Records */}
+                {isDemoUser ? (
+                  <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-xs font-bold text-rose-300">Wipe to Clean Slate</h4>
+                      <p className="text-[11px] text-rose-400/80">Clears sample data and returns to an empty personal workspace.</p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        showConfirmModal({
+                          title: 'Reset Workspace to Clean Slate',
+                          message: 'Are you sure you want to reset your entire workspace to a clean empty slate? All data will be permanently cleared.',
+                          confirmText: 'Reset Workspace',
+                          isDanger: true,
+                          onConfirm: () => {
+                            resetToCleanWorkspace();
+                          }
+                        });
+                      }}
+                      className="btn text-xs !py-2 !px-4 bg-rose-500/20 border-rose-500/40 text-rose-300 hover:bg-rose-500/30 cursor-pointer"
+                    >
+                      Reset Workspace
+                    </button>
                   </div>
-                  <button
-                    onClick={() => {
-                      showConfirmModal({
-                        title: 'Reset Workspace to Clean Slate',
-                        message: 'Are you sure you want to reset your entire workspace to a clean empty slate? All data will be permanently cleared.',
-                        confirmText: 'Reset Workspace',
-                        isDanger: true,
-                        onConfirm: () => {
-                          resetToCleanWorkspace();
-                        }
-                      });
-                    }}
-                    className="btn text-xs !py-2 !px-4 bg-rose-500/20 border-rose-500/40 text-rose-300 hover:bg-rose-500/30 cursor-pointer"
-                  >
-                    Reset Workspace
-                  </button>
-                </div>
+                ) : (
+                  <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-xs font-bold text-rose-300">Delete All User Records & Data</h4>
+                      <p className="text-[11px] text-rose-400/80">Permanently deletes all financial records, accounts, budgets, and goals from LedgerJourney. Your login credentials remain secure and untouched.</p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        showConfirmModal({
+                          title: 'Delete All User Data & Records',
+                          message: 'Are you sure you want to delete every record related to your account in LedgerJourney? Your login information will be preserved, but all financial history will be permanently erased.',
+                          confirmText: 'Delete All Records',
+                          isDanger: true,
+                          onConfirm: () => {
+                            deleteAllUserData();
+                          }
+                        });
+                      }}
+                      className="btn text-xs !py-2 !px-4 bg-rose-500/20 border-rose-500/40 text-rose-300 hover:bg-rose-500/30 cursor-pointer"
+                    >
+                      Delete All Records
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -785,8 +945,8 @@ export const SettingsTab = () => {
             <div className="card p-6 space-y-6 animate-fadeIn">
               <div className="border-b border-[var(--border)] pb-4 flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-base text-[var(--text-1)]">Supabase Cloud Sync</h3>
-                  <p className="text-xs text-[var(--text-3)]">PostgreSQL cloud persistence across devices.</p>
+                  <h3 className="font-bold text-base text-[var(--text-1)]">LedgerJourney Cloud Sync</h3>
+                  <p className="text-xs text-[var(--text-3)]">Cloud persistence across devices.</p>
                 </div>
                 <span className={`badge ${isSupabaseConfigured() ? 'badge-emerald' : 'badge-amber'}`}>
                   {isSupabaseConfigured() ? 'Connected' : 'Credentials Needed'}
@@ -822,7 +982,7 @@ export const SettingsTab = () => {
                 disabled={isSyncing}
                 className="btn btn-primary text-xs !py-2.5 !px-5 cursor-pointer"
               >
-                {isSyncing ? 'Syncing...' : 'Sync All Data to Supabase'}
+                {isSyncing ? 'Syncing...' : 'Sync All Data to LedgerJourney'}
               </button>
             </div>
           )}
@@ -840,9 +1000,6 @@ export const SettingsTab = () => {
               <div className="space-y-2 text-xs text-[var(--text-2)] leading-relaxed">
                 <p>
                   <b>LedgerJourney v2.5.0 (Fintech Edition)</b> is designed to give couples and individuals institutional-grade visibility over their net worth, portfolios, cash flows, and long-term financial independence horizons.
-                </p>
-                <p>
-                  Built with React, Vite, Tailwind CSS, and local-first encryption with optional Supabase cloud synchronization.
                 </p>
               </div>
             </div>

@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext.jsx';
 import { User, Wallet, Landmark, PieChart, Flag, Calculator, CheckCircle2, ChevronRight, X, Sparkles } from 'lucide-react';
 
 export const GettingStartedChecklist = () => {
-  const { setCurrentTab, accountsData, goals, expensesData, portfolioData } = useApp();
+  const { setCurrentTab, accountsData, goals, expensesData, portfolioData, isDemoUser } = useApp();
 
   const [isVisible, setIsVisible] = useState(() => {
     try { return localStorage.getItem('ew_checklist_dismissed') !== 'true'; } catch { return true; }
@@ -31,7 +31,7 @@ export const GettingStartedChecklist = () => {
   const hasGoals = (goals || []).length > 0;
   const hasBudget = (expensesData?.monthlyBudget || 0) > 0;
 
-  const savedSalary = Number(localStorage.getItem('ew_annual_salary') || 0);
+  const savedSalary = isDemoUser ? Number(localStorage.getItem('ew_demo_annual_salary') || 0) : 0;
   const latestYear = portfolioData?.defaultAccountData?.[portfolioData.defaultAccountData.length - 1];
   const hasSalary = savedSalary > 0 || Number(latestYear?.salary || 0) > 0;
 

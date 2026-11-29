@@ -181,17 +181,18 @@ export const TransactionsTab = () => {
 
       let matchesDate = true;
       if (t.date) {
+        const txDateStr = String(t.date).slice(0, 10);
         if (dateFilter.mode === 'year') {
-          matchesDate = t.date.startsWith(dateFilter.year);
+          matchesDate = txDateStr.startsWith(dateFilter.year);
         } else if (dateFilter.mode === 'month') {
-          matchesDate = t.date.startsWith(`${dateFilter.year}-${dateFilter.month}`);
+          matchesDate = txDateStr.startsWith(`${dateFilter.year}-${dateFilter.month}`);
         } else if (dateFilter.mode === 'custom') {
           if (dateFilter.startDate && dateFilter.endDate) {
-            matchesDate = t.date >= dateFilter.startDate && t.date <= dateFilter.endDate;
+            matchesDate = txDateStr >= dateFilter.startDate && txDateStr <= dateFilter.endDate;
           } else if (dateFilter.startDate) {
-            matchesDate = t.date >= dateFilter.startDate;
+            matchesDate = txDateStr >= dateFilter.startDate;
           } else if (dateFilter.endDate) {
-            matchesDate = t.date <= dateFilter.endDate;
+            matchesDate = txDateStr <= dateFilter.endDate;
           }
         }
       }
