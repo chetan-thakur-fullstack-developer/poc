@@ -82,6 +82,13 @@ export const LoginView = () => {
     localStorage.setItem('ew_theme', theme);
   }, [theme]);
 
+  useEffect(() => {
+    if (localStorage.getItem('ew_session_expired') === 'true') {
+      setErrorMsg('Your session expired due to 30 minutes of inactivity. Please sign in again for security.');
+      localStorage.removeItem('ew_session_expired');
+    }
+  }, []);
+
   const toggleTheme = () => {
     setTheme(prev => (prev === 'dark' ? 'light' : prev === 'light' ? 'glass' : 'dark'));
   };

@@ -10,6 +10,8 @@ export const SettingsTab = () => {
     setCurrentCurrency,
     theme,
     setTheme,
+    privacyMask,
+    setPrivacyMask,
     portfolioData,
     accountsData,
     expensesData,
@@ -146,10 +148,7 @@ export const SettingsTab = () => {
   const [currentPlan, setCurrentPlan] = useState(isDemoUser ? 'pro' : 'free');
   const [isTrialActive, setIsTrialActive] = useState(false);
 
-  // 5. Privacy Masking
-  const [privacyMask, setPrivacyMask] = useState(false);
-
-  // 6. Supabase Test Connection
+  // 5. Supabase Test Connection
   const [testingConnection, setTestingConnection] = useState(false);
   const [testResult, setTestResult] = useState(null);
 

@@ -33,6 +33,9 @@ export const AuthProvider = ({ children }) => {
   });
 
   const [loading, setLoading] = useState(false);
+  const [isTimedOut, setIsTimedOut] = useState(() => {
+    return localStorage.getItem('ew_session_timed_out') === 'true';
+  });
   const isCloudAuthAvailable = isSupabaseConfigured();
 
   const isDemoUser = Boolean(
@@ -87,6 +90,40 @@ export const AuthProvider = ({ children }) => {
       setLoading(false);
     }
   }, [isCloudAuthAvailable]);
+
+  // 30-Minute Inactivity Timeout Monitor (Industry Standard Security)
+  useEffect(() => {
+    if (!user) return;
+
+    const INACTIVITY_LIMIT_MS = 30 * 60 * 1000; // 30 minutes
+
+    if (!localStorage.getItem('ew_last_active')) {
+      localStorage.setItem('ew_last_active', String(Date.now()));
+    }
+
+    const updateActivity = () => {
+      if (isTimedOut || localStorage.getItem('ew_session_timed_out') === 'true') return;
+      localStorage.setItem('ew_last_active', String(Date.now()));
+    };
+
+    const events = ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'];
+    events.forEach(event => window.addEventListener(event, updateActivity, { passive: true }));
+
+    const checkInterval = setInterval(() => {
+      if (isTimedOut || localStorage.getItem('ew_session_timed_out') === 'true') return;
+      const lastActive = Number(localStorage.getItem('ew_last_active') || Date.now());
+      const elapsed = Date.now() - lastActive;
+      if (elapsed > INACTIVITY_LIMIT_MS) {
+        localStorage.setItem('ew_session_timed_out', 'true');
+        setIsTimedOut(true);
+      }
+    }, 5000); // Check every 5 seconds for instant reactive timeout modal
+
+    return () => {
+      events.forEach(event => window.removeEventListener(event, updateActivity));
+      clearInterval(checkInterval);
+    };
+  }, [user, isTimedOut]);
 
   // Sign up a user with email verification enforcement
   const signUp = async ({ email, password, fullName, handle, role = 'owner', inviteCode }) => {
@@ -236,8 +273,11 @@ export const AuthProvider = ({ children }) => {
     }
     setUser(null);
     setSession(null);
+    setIsTimedOut(false);
     localStorage.removeItem('ew_auth_session');
     localStorage.removeItem('ew_auth_user');
+    localStorage.removeItem('ew_session_timed_out');
+    localStorage.removeItem('ew_last_active');
     const origin = window.location.origin;
     const pathname = window.location.pathname;
     const lastSlash = pathname.lastIndexOf('/');
@@ -253,6 +293,7 @@ export const AuthProvider = ({ children }) => {
         loading,
         isDemoUser,
         isCloudAuthAvailable,
+        isTimedOut,
         signUp,
         signIn,
         loginAsDemo,

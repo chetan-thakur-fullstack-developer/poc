@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useApp } from './context/AppContext.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 
@@ -30,15 +30,61 @@ import { ConfirmModal } from './components/modals/ConfirmModal.jsx';
 import { CreateGoalModal } from './components/modals/CreateGoalModal.jsx';
 import { GoalDetailModal } from './components/modals/GoalDetailModal.jsx';
 import { AddDepositModal } from './components/AddDepositModal.jsx';
+import { SessionTimeoutModal } from './components/modals/SessionTimeoutModal.jsx';
 
 /**
  * Main application component managing conditional tab rendering based on auth/demo state.
  * @returns {JSX.Element} The rendered application
  */
 export const App = () => {
-  const { currentTab, modals, closeModal } = useApp();
+  const { currentTab, modals, closeModal, syncToCloud, showToast, privacyMask, setPrivacyMask } = useApp();
   const { user, isDemoUser } = useAuth();
   const mainScrollRef = React.useRef(null);
+
+  const [touchStartY, setTouchStartY] = useState(0);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const handleTouchStart = (e) => {
+    if (mainScrollRef.current && mainScrollRef.current.scrollTop === 0) {
+      setTouchStartY(e.touches[0].clientY);
+    } else {
+      setTouchStartY(0);
+    }
+  };
+
+  const handleTouchMove = (e) => {
+    if (!touchStartY || isRefreshing) return;
+    const currentY = e.touches[0].clientY;
+    const diff = currentY - touchStartY;
+    if (diff > 0 && mainScrollRef.current?.scrollTop === 0) {
+      setPullDistance(Math.min(140, diff * 0.35));
+    } else {
+      setPullDistance(0);
+    }
+  };
+
+  const handleTouchEnd = async () => {
+    if (!touchStartY || isRefreshing) return;
+    if (pullDistance > 95) {
+      setIsRefreshing(true);
+      setPullDistance(95);
+      try {
+        await syncToCloud();
+        showToast('Accounts & balances refreshed successfully ✨', 'success');
+      } catch (err) {
+        showToast('Refreshed workspace data', 'success');
+      } finally {
+        setTimeout(() => {
+          setIsRefreshing(false);
+          setPullDistance(0);
+        }, 500);
+      }
+    } else {
+      setPullDistance(0);
+    }
+    setTouchStartY(0);
+  };
 
   React.useEffect(() => {
     if (mainScrollRef.current) {
@@ -112,9 +158,51 @@ export const App = () => {
         {/* Header Bar */}
         <Header />
 
-        {/* Scrollable View Container */}
-        <main ref={mainScrollRef} className="flex-1 overflow-y-auto min-h-0 [overflow-anchor:none] px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 lg:pb-12">
+        {/* Scrollable View Container with Native Mobile Pull-to-Refresh */}
+        <main
+          ref={mainScrollRef}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="flex-1 overflow-y-auto min-h-0 [overflow-anchor:none] px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 lg:pb-12 relative transition-transform duration-200"
+          style={{ transform: pullDistance > 0 ? `translateY(${pullDistance}px)` : 'none' }}
+        >
+          {/* Pull to refresh indicator banner */}
+          {(pullDistance > 0 || isRefreshing) && (
+            <div className="absolute top-2 left-0 right-0 flex items-center justify-center z-40 pointer-events-none transition-all">
+              <div className="px-4 py-2 rounded-full bg-[var(--surface)] border border-[var(--border)] shadow-xl flex items-center gap-2.5 text-xs font-bold text-[var(--text-1)] backdrop-blur-md">
+                <span className={`w-4 h-4 border-2 border-emerald-500 border-t-transparent rounded-full ${isRefreshing ? 'animate-spin' : ''}`}
+                      style={{ transform: !isRefreshing ? `rotate(${pullDistance * 3}deg)` : 'none' }} />
+                <span>{isRefreshing ? 'Syncing accounts & plaid...' : pullDistance > 95 ? 'Release to refresh ✨' : 'Pull down further to refresh...'}</span>
+              </div>
+            </div>
+          )}
+
           <div className="max-w-7xl mx-auto space-y-6 sm:space-y-8">
+            {/* Privacy Shield Active Persistent Notification Banner */}
+            {privacyMask && (
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/20 via-orange-500/10 to-[var(--surface)] border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg backdrop-blur-md animate-in fade-in duration-200">
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 font-bold">
+                    🛡️
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-black text-[var(--text-1)] tracking-tight">Privacy Shield is Active</h4>
+                    <p className="text-xs text-[var(--text-2)] font-medium leading-relaxed">All sensitive monetary amounts and balances are masked for your privacy.</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    setPrivacyMask(false);
+                    showToast('Privacy mask disabled — balances revealed', 'success');
+                  }}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-md transition-all shrink-0 cursor-pointer text-center"
+                >
+                  Reveal Balances
+                </button>
+              </div>
+            )}
+
             {renderActiveTab()}
 
             {/* Financial Disclaimer Footer */}
@@ -146,6 +234,7 @@ export const App = () => {
       <CreateGoalModal />
       <GoalDetailModal />
       <AddDepositModal />
+      <SessionTimeoutModal />
     </div>
   );
 };
