@@ -144,11 +144,15 @@ const makeClient = (url, key) => {
     signOut: async () => {
       const stored = localStorage.getItem('ew_sb_session');
       if (stored) {
-        const session = JSON.parse(stored);
-        await authFetch('/logout', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${session.access_token}` }
-        }).catch(() => {});
+        try {
+          const session = JSON.parse(stored);
+          if (session?.access_token) {
+            await authFetch('/logout', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${session.access_token}` }
+            }).catch(() => {});
+          }
+        } catch {}
       }
       localStorage.removeItem('ew_sb_session');
       return { error: null };

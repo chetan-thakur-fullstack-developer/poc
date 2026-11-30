@@ -10,6 +10,7 @@ export const AddTransactionModal = () => {
   const [cardId, setCardId] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [isRecurring, setIsRecurring] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!modals.addTx) return null;
 
@@ -18,20 +19,25 @@ export const AddTransactionModal = () => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!description || !amount) return;
+    if (!description || !amount || isSubmitting) return;
+    setIsSubmitting(true);
 
-    addTransaction({
-      description,
-      amount: parseFloat(amount),
-      categoryId: categoryId || (categories[0]?.id || 'cat_general'),
-      cardId: cardId || (cards[0]?.id || 'card_default'),
-      date,
-      isRecurring
-    });
+    try {
+      addTransaction({
+        description,
+        amount: parseFloat(amount),
+        categoryId: categoryId || (categories[0]?.id || 'cat_general'),
+        cardId: cardId || (cards[0]?.id || 'card_default'),
+        date,
+        isRecurring
+      });
 
-    closeModal('addTx');
-    setDescription('');
-    setAmount('');
+      closeModal('addTx');
+      setDescription('');
+      setAmount('');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -151,9 +157,10 @@ export const AddTransactionModal = () => {
             </button>
             <button
               type="submit"
-              className="flex-1 btn-primary text-xs py-2"
+              disabled={isSubmitting}
+              className="flex-1 btn-primary text-xs py-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Save Transaction
+              {isSubmitting ? 'Recording...' : 'Save Transaction'}
             </button>
           </div>
         </form>

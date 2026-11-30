@@ -8,6 +8,7 @@ import expenseJson from '../data/json/expense_tracker_data.json';
 import { useAuth } from './AuthContext.jsx';
 import { api } from '../services/api.js';
 import { isSupabaseConfigured, supabase } from '../services/supabase.js';
+import { enqueueMutation } from '../services/offlineQueue.js';
 
 const AppContext = createContext();
 
@@ -156,6 +157,13 @@ export const AppProvider = ({ children }) => {
   const formatMoney = (amount, decimals = 0) => {
     if (privacyMask) return '$••••••';
     const num = Number(amount) || 0;
+    // Extreme Numerical Overflow Formatting: Scale gracefully for >= $10,000,000,000 ($10B)
+    if (Math.abs(num) >= 10000000000) {
+      return `${currencySymbol}${Intl.NumberFormat('en-US', {
+        notation: 'compact',
+        maximumFractionDigits: 2
+      }).format(num)}`;
+    }
     return `${currencySymbol}${num.toLocaleString('en-US', {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals
@@ -170,22 +178,38 @@ export const AppProvider = ({ children }) => {
   const [portfolioData, setPortfolioData] = useState(() => {
     if (isResetWorkspace) return getCleanPortfolio();
     if (isDemoUser) {
-      const saved = localStorage.getItem('ew_demo_portfolio');
-      return saved ? JSON.parse(saved) : initialPortfolioData;
+      try {
+        const saved = localStorage.getItem('ew_demo_portfolio');
+        return saved ? JSON.parse(saved) : initialPortfolioData;
+      } catch {
+        return initialPortfolioData;
+      }
     }
-    const saved = localStorage.getItem(`ew_user_${user?.id}_portfolio`);
-    return saved ? JSON.parse(saved) : getCleanPortfolio();
+    try {
+      const saved = localStorage.getItem(`ew_user_${user?.id}_portfolio`);
+      return saved ? JSON.parse(saved) : getCleanPortfolio();
+    } catch {
+      return getCleanPortfolio();
+    }
   });
 
   // 5. Accounts State
   const [accountsData, setAccountsData] = useState(() => {
     if (isResetWorkspace) return getCleanAccounts();
     if (isDemoUser) {
-      const saved = localStorage.getItem('ew_demo_accounts');
-      return saved ? JSON.parse(saved) : initialAccountsData;
+      try {
+        const saved = localStorage.getItem('ew_demo_accounts');
+        return saved ? JSON.parse(saved) : initialAccountsData;
+      } catch {
+        return initialAccountsData;
+      }
     }
-    const saved = localStorage.getItem(`ew_user_${user?.id}_accounts`);
-    return saved ? JSON.parse(saved) : getCleanAccounts();
+    try {
+      const saved = localStorage.getItem(`ew_user_${user?.id}_accounts`);
+      return saved ? JSON.parse(saved) : getCleanAccounts();
+    } catch {
+      return getCleanAccounts();
+    }
   });
 
   const linkedAccounts = accountsData?.linked || [];
@@ -194,24 +218,40 @@ export const AppProvider = ({ children }) => {
   const [expensesData, setExpensesData] = useState(() => {
     if (isResetWorkspace) return getCleanExpenses();
     if (isDemoUser) {
-      const saved = localStorage.getItem('ew_demo_expenses');
-      return saved ? JSON.parse(saved) : initialExpensesData;
+      try {
+        const saved = localStorage.getItem('ew_demo_expenses');
+        return saved ? JSON.parse(saved) : initialExpensesData;
+      } catch {
+        return initialExpensesData;
+      }
     }
-    const saved = localStorage.getItem(`ew_user_${user?.id}_expenses`);
-    return saved ? JSON.parse(saved) : getCleanExpenses();
+    try {
+      const saved = localStorage.getItem(`ew_user_${user?.id}_expenses`);
+      return saved ? JSON.parse(saved) : getCleanExpenses();
+    } catch {
+      return getCleanExpenses();
+    }
   });
 
   // 7. Transactions State
   const [transactions, setTransactions] = useState(() => {
     if (isResetWorkspace) return [];
     if (isDemoUser) {
-      const saved = localStorage.getItem('ew_demo_transactions');
-      const list = saved ? JSON.parse(saved) : (initialExpensesData.transactions || []);
-      return [...list].sort((a, b) => new Date(b.date) - new Date(a.date));
+      try {
+        const saved = localStorage.getItem('ew_demo_transactions');
+        const list = saved ? JSON.parse(saved) : (initialExpensesData.transactions || []);
+        return [...list].sort((a, b) => new Date(b.date) - new Date(a.date));
+      } catch {
+        return [...(initialExpensesData.transactions || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
+      }
     }
-    const saved = localStorage.getItem(`ew_user_${user?.id}_transactions`);
-    const list = saved ? JSON.parse(saved) : [];
-    return [...list].sort((a, b) => new Date(b.date) - new Date(a.date));
+    try {
+      const saved = localStorage.getItem(`ew_user_${user?.id}_transactions`);
+      const list = saved ? JSON.parse(saved) : [];
+      return [...list].sort((a, b) => new Date(b.date) - new Date(a.date));
+    } catch {
+      return [];
+    }
   });
 
   // 8. Notifications State
@@ -248,73 +288,84 @@ export const AppProvider = ({ children }) => {
   // Load user data on user switch (Demo vs Real User)
   useEffect(() => {
     if (isDemoUser) {
-      // Load sample test data for demo user from JSON files
-      const p = localStorage.getItem('ew_demo_portfolio');
-      const a = localStorage.getItem('ew_demo_accounts');
-      const e = localStorage.getItem('ew_demo_expenses');
-      const t = localStorage.getItem('ew_demo_transactions');
-      const g = localStorage.getItem('ew_demo_goals');
+      // Load sample test data for demo user from JSON files with corruption safeguards
+      let p = null, a = null, e = null, t = null, g = null;
+      try { p = localStorage.getItem('ew_demo_portfolio'); } catch {}
+      try { a = localStorage.getItem('ew_demo_accounts'); } catch {}
+      try { e = localStorage.getItem('ew_demo_expenses'); } catch {}
+      try { t = localStorage.getItem('ew_demo_transactions'); } catch {}
+      try { g = localStorage.getItem('ew_demo_goals'); } catch {}
 
-      setPortfolioData(p ? JSON.parse(p) : portfolioJson);
-      setAccountsData(a ? JSON.parse(a) : accountsJson);
-      setExpensesData(e ? JSON.parse(e) : expenseJson);
-      setTransactions(t ? JSON.parse(t) : [...(expenseJson.transactions || [])].sort((a, b) => new Date(b.date) - new Date(a.date)));
-      setGoals(g ? JSON.parse(g) : [
-        {
-          id: 'g_1',
-          title: 'Emergency Reserve (6 Months)',
-          category: 'Safety',
-          type: 'save',
-          target: 50000,
-          current: 45000,
-          monthly: 1200,
-          date: '2026-12-31',
-          color: '#10B981',
-          linkedAccountId: 'acc_1',
-          linkedAccountName: 'Ally High-Yield Savings',
-          allocatedPct: 60,
-          transactions: [
-            { id: 'tx_1', date: '2026-11-01', description: 'Monthly Auto-Deposit', amount: 1200, type: 'deposit', source: 'Ally Savings' },
-            { id: 'tx_2', date: '2026-10-01', description: 'Monthly Auto-Deposit', amount: 1200, type: 'deposit', source: 'Ally Savings' }
-          ]
-        },
-        {
-          id: 'g_2',
-          title: 'Real Estate / Vacation Home',
-          category: 'Property',
-          type: 'save',
-          target: 120000,
-          current: 78000,
-          monthly: 2500,
-          date: '2027-06-30',
-          color: '#3B82F6',
-          linkedAccountId: 'acc_2',
-          linkedAccountName: 'Marcus Invest Marcus',
-          allocatedPct: 40,
-          transactions: [
-            { id: 'tx_3', date: '2026-11-05', description: 'Bonus Deposit', amount: 2500, type: 'deposit', source: 'Manual Entry' }
-          ]
-        },
-        {
-          id: 'g_3',
-          title: 'Chase Sapphire Reserve Paydown',
-          category: 'Debt',
-          type: 'paydown',
-          target: 8500,
-          current: 2384,
-          monthly: 800,
-          date: '2026-08-30',
-          color: '#EF4444',
-          apr: 24.99,
-          minPayment: 250,
-          linkedAccountId: '',
-          linkedAccountName: 'None',
-          allocatedPct: 0,
-          transactions: [
-            { id: 'tx_4', date: '2026-11-10', description: 'Credit Card Payment', amount: 800, type: 'payment', source: 'Checking' }
-          ]
+      try { setPortfolioData(p ? JSON.parse(p) : portfolioJson); } catch { setPortfolioData(portfolioJson); }
+      try { setAccountsData(a ? JSON.parse(a) : accountsJson); } catch { setAccountsData(accountsJson); }
+      try { setExpensesData(e ? JSON.parse(e) : expenseJson); } catch { setExpensesData(expenseJson); }
+      try {
+        setTransactions(t ? JSON.parse(t) : [...(expenseJson.transactions || [])].sort((a, b) => new Date(b.date) - new Date(a.date)));
+      } catch {
+        setTransactions([...(expenseJson.transactions || [])].sort((a, b) => new Date(b.date) - new Date(a.date)));
+      }
+      try {
+        if (g) {
+          setGoals(JSON.parse(g));
+        } else {
+          setGoals([
+            {
+              id: 'g_1',
+              title: 'Emergency Reserve (6 Months)',
+              category: 'Safety',
+              type: 'save',
+              target: 50000,
+              current: 45000,
+              monthly: 1200,
+              date: '2026-12-31',
+              color: '#10B981',
+              linkedAccountId: 'acc_1',
+              linkedAccountName: 'Ally High-Yield Savings',
+              allocatedPct: 60,
+              transactions: [
+                { id: 'tx_1', date: '2026-11-01', description: 'Monthly Auto-Deposit', amount: 1200, type: 'deposit', source: 'Ally Savings' },
+                { id: 'tx_2', date: '2026-10-01', description: 'Monthly Auto-Deposit', amount: 1200, type: 'deposit', source: 'Ally Savings' }
+              ]
+            },
+            {
+              id: 'g_2',
+              title: 'Real Estate / Vacation Home',
+              category: 'Property',
+              type: 'save',
+              target: 120000,
+              current: 78000,
+              monthly: 2500,
+              date: '2027-06-30',
+              color: '#3B82F6',
+              linkedAccountId: 'acc_2',
+              linkedAccountName: 'Marcus Invest Marcus',
+              allocatedPct: 40,
+              transactions: [
+                { id: 'tx_3', date: '2026-11-05', description: 'Bonus Deposit', amount: 2500, type: 'deposit', source: 'Manual Entry' }
+              ]
+            },
+            {
+              id: 'g_3',
+              title: 'Chase Sapphire Reserve Paydown',
+              category: 'Debt',
+              type: 'paydown',
+              target: 8500,
+              current: 2384,
+              monthly: 800,
+              date: '2026-08-30',
+              color: '#EF4444',
+              apr: 24.99,
+              minPayment: 250,
+              linkedAccountId: '',
+              linkedAccountName: 'None',
+              allocatedPct: 0,
+              transactions: [
+                { id: 'tx_4', date: '2026-11-10', description: 'Credit Card Payment', amount: 800, type: 'payment', source: 'Checking' }
+              ]
+            }
+          ]);
         }
-      ]);
+      } catch {}
     } else if (user?.id) {
       // Real user: fetch strictly from Supabase DB (Zero localStorage usage for real users)
       setGoals([]);
@@ -752,7 +803,7 @@ export const AppProvider = ({ children }) => {
     }
 
     if (user?.id && !isDemoUser && isSupabaseConfigured() && supabase && goalToSave) {
-      supabase.from('goals').upsert({
+      const payload = {
         id: goalToSave.id,
         user_id: user.id,
         title: goalToSave.title,
@@ -769,17 +820,24 @@ export const AppProvider = ({ children }) => {
         apr: goalToSave.apr,
         min_payment: goalToSave.minPayment,
         transactions: goalToSave.transactions || []
-      }).then(({ error }) => {
-        if (error) {
-          console.error('Supabase goal save error:', error);
-          showToast('Failed to save goal to cloud: ' + error.message, 'error');
-        } else {
-          showToast('Goal synchronized to cloud successfully!', 'success');
-        }
-      }).catch(err => {
-        console.error('Supabase goal save exception:', err);
-        showToast('Failed to save goal to cloud: ' + err.message, 'error');
-      });
+      };
+
+      if (!navigator.onLine) {
+        enqueueMutation({ table: 'goals', operation: 'upsert', payload });
+        showToast('Saved offline. Queued for sync when reconnected.', 'info');
+      } else {
+        supabase.from('goals').upsert(payload).then(({ error }) => {
+          if (error) {
+            console.error('Supabase goal save error:', error);
+            showToast('Failed to save goal to cloud: ' + error.message, 'error');
+          } else {
+            showToast('Goal synchronized to cloud successfully!', 'success');
+          }
+        }).catch(err => {
+          console.error('Supabase goal save exception:', err);
+          showToast('Failed to save goal to cloud: ' + err.message, 'error');
+        });
+      }
     }
   };
 
@@ -1049,7 +1107,12 @@ export const AppProvider = ({ children }) => {
     showToast('Account removed', 'info');
 
     if (user?.id && !isDemoUser && isSupabaseConfigured() && supabase) {
-      supabase.from('accounts').delete().eq('id', id).eq('user_id', user.id).catch(() => {});
+      if (!navigator.onLine) {
+        enqueueMutation({ table: 'accounts', operation: 'delete', payload: { id, user_id: user.id } });
+        showToast('Account removed locally. Deletion queued for offline sync.', 'info');
+      } else {
+        supabase.from('accounts').delete().eq('id', id).eq('user_id', user.id).catch(() => {});
+      }
     }
   };
 
@@ -1065,7 +1128,7 @@ export const AppProvider = ({ children }) => {
     showToast(`Recorded transaction: ${currencySymbol}${tx.amount}`, 'success');
 
     if (user?.id && !isDemoUser && isSupabaseConfigured() && supabase) {
-      supabase.from('transactions').upsert({
+      const payload = {
         id: tx.id,
         user_id: user.id,
         amount: Number(tx.amount) || 0,
@@ -1074,7 +1137,13 @@ export const AppProvider = ({ children }) => {
         category_id: tx.categoryId,
         date: tx.date,
         is_recurring: Boolean(tx.isRecurring)
-      }).catch(() => {});
+      };
+      if (!navigator.onLine) {
+        enqueueMutation({ table: 'transactions', operation: 'upsert', payload });
+        showToast('Transaction saved offline. Queued for sync.', 'info');
+      } else {
+        supabase.from('transactions').upsert(payload).catch(() => {});
+      }
     }
   };
 
@@ -1083,7 +1152,12 @@ export const AppProvider = ({ children }) => {
     showToast('Transaction deleted', 'info');
 
     if (user?.id && !isDemoUser && isSupabaseConfigured() && supabase) {
-      supabase.from('transactions').delete().eq('id', id).eq('user_id', user.id).catch(() => {});
+      if (!navigator.onLine) {
+        enqueueMutation({ table: 'transactions', operation: 'delete', payload: { id, user_id: user.id } });
+        showToast('Transaction deleted locally. Deletion queued for offline sync.', 'info');
+      } else {
+        supabase.from('transactions').delete().eq('id', id).eq('user_id', user.id).catch(() => {});
+      }
     }
   };
 

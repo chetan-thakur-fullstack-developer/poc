@@ -10,27 +10,33 @@ export const AddAccountModal = () => {
   const [mask, setMask] = useState('');
   const [balance, setBalance] = useState('');
   const [color, setColor] = useState('#8B5CF6');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!modals.addAccount) return null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!name || balance === '') return;
+    if (!name || balance === '' || isSubmitting) return;
+    setIsSubmitting(true);
 
-    addAccount({
-      name,
-      institution,
-      type,
-      mask: mask || Math.floor(1000 + Math.random() * 9000).toString(),
-      balance: parseFloat(balance) || 0,
-      color,
-      source: 'manual'
-    });
+    try {
+      addAccount({
+        name,
+        institution,
+        type,
+        mask: mask || Math.floor(1000 + Math.random() * 9000).toString(),
+        balance: parseFloat(balance) || 0,
+        color,
+        source: 'manual'
+      });
 
-    closeModal('addAccount');
-    setName('');
-    setBalance('');
-    setMask('');
+      closeModal('addAccount');
+      setName('');
+      setBalance('');
+      setMask('');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -160,9 +166,10 @@ export const AddAccountModal = () => {
             </button>
             <button
               type="submit"
-              className="flex-1 btn-primary text-xs py-2"
+              disabled={isSubmitting}
+              className="flex-1 btn-primary text-xs py-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Add Account
+              {isSubmitting ? 'Adding...' : 'Add Account'}
             </button>
           </div>
         </form>

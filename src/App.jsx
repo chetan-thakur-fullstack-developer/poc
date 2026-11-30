@@ -31,6 +31,7 @@ import { CreateGoalModal } from './components/modals/CreateGoalModal.jsx';
 import { GoalDetailModal } from './components/modals/GoalDetailModal.jsx';
 import { AddDepositModal } from './components/AddDepositModal.jsx';
 import { SessionTimeoutModal } from './components/modals/SessionTimeoutModal.jsx';
+import { OfflineBanner } from './components/OfflineBanner.jsx';
 
 /**
  * Main application component managing conditional tab rendering based on auth/demo state.
@@ -155,6 +156,9 @@ export const App = () => {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 h-full min-h-0 overflow-hidden">
+        {/* Offline Persistent Banner */}
+        <OfflineBanner />
+
         {/* Header Bar */}
         <Header />
 
