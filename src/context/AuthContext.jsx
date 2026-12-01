@@ -158,8 +158,11 @@ export const AuthProvider = ({ children }) => {
       const activeSession = data.session || { access_token: 'bypassed_verification_token_' + Date.now() };
       setUser(data.user);
       setSession(activeSession);
+      setIsTimedOut(false);
       localStorage.setItem('ew_auth_user', JSON.stringify(data.user));
       localStorage.setItem('ew_auth_session', JSON.stringify(activeSession));
+      localStorage.setItem('ew_last_active', String(Date.now()));
+      localStorage.removeItem('ew_session_timed_out');
 
       return data;
     }
@@ -176,7 +179,10 @@ export const AuthProvider = ({ children }) => {
       }
     };
     setUser(newUser);
+    setIsTimedOut(false);
     localStorage.setItem('ew_auth_user', JSON.stringify(newUser));
+    localStorage.setItem('ew_last_active', String(Date.now()));
+    localStorage.removeItem('ew_session_timed_out');
     return { user: newUser, session: { access_token: 'local_token' } };
   };
 
@@ -199,7 +205,11 @@ export const AuthProvider = ({ children }) => {
       if (data?.user) {
         setUser(data.user);
         setSession(data.session);
+        setIsTimedOut(false);
         localStorage.setItem('ew_auth_user', JSON.stringify(data.user));
+        localStorage.setItem('ew_auth_session', JSON.stringify(data.session));
+        localStorage.setItem('ew_last_active', String(Date.now()));
+        localStorage.removeItem('ew_session_timed_out');
       }
       return data;
     }
@@ -215,7 +225,10 @@ export const AuthProvider = ({ children }) => {
       }
     };
     setUser(loggedUser);
+    setIsTimedOut(false);
     localStorage.setItem('ew_auth_user', JSON.stringify(loggedUser));
+    localStorage.setItem('ew_last_active', String(Date.now()));
+    localStorage.removeItem('ew_session_timed_out');
     return { user: loggedUser, session: { access_token: 'local_token' } };
   };
 
@@ -223,7 +236,10 @@ export const AuthProvider = ({ children }) => {
   const loginAsDemo = () => {
     setUser(DEMO_USER);
     setSession(null);
+    setIsTimedOut(false);
     localStorage.setItem('ew_auth_user', JSON.stringify(DEMO_USER));
+    localStorage.setItem('ew_last_active', String(Date.now()));
+    localStorage.removeItem('ew_session_timed_out');
   };
 
   // Update password for authenticated user

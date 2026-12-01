@@ -10,7 +10,7 @@ export const ConfirmModal = () => {
   const { title, message, onConfirm, confirmText = 'Confirm', isDanger = false } = confirmModal;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
       <div className="card w-full max-w-md p-6 space-y-5 bg-[var(--surface)] border border-[var(--border)] shadow-2xl animate-in zoom-in-95 duration-200">
         <div className="flex items-center gap-3.5">
           <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${

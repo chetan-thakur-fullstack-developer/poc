@@ -27,7 +27,8 @@ export const AddTransactionModal = () => {
         description,
         amount: parseFloat(amount),
         categoryId: categoryId || (categories[0]?.id || 'cat_general'),
-        cardId: cardId || (cards[0]?.id || 'card_default'),
+        cardId: cardId || 'cash',
+        source: cardId ? (cards.find(c => c.id === cardId)?.name || 'Card') : 'Cash',
         date,
         isRecurring
       });
@@ -35,30 +36,32 @@ export const AddTransactionModal = () => {
       closeModal('addTx');
       setDescription('');
       setAmount('');
+      setCardId('');
+      setCategoryId('');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
       <div className="card relative w-full max-w-md p-6 bg-[var(--surface)] border border-[var(--border-strong)] rounded-2xl shadow-2xl">
         <button
           onClick={() => closeModal('addTx')}
-          className="absolute top-4 right-4 text-[var(--text-3)] hover:text-[var(--text-1)] text-lg"
+          className="absolute top-4 right-4 text-[var(--text-3)] hover:text-[var(--text-1)] text-lg cursor-pointer"
         >
           ✕
         </button>
 
         <h3 className="text-base font-bold text-[var(--text-1)] mb-1">Record Transaction</h3>
         <p className="text-xs text-[var(--text-3)] mb-4">
-          Add an expense, bill payment, or deposit to your ledger.
+          Add an expense, bill payment, or deposit using cash or card.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
             <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
-              Description / Merchant
+              Description / Merchant *
             </label>
             <input
               type="text"
@@ -73,7 +76,7 @@ export const AddTransactionModal = () => {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
-                Amount ({currentCurrency})
+                Amount ({currentCurrency}) *
               </label>
               <input
                 type="number"
@@ -88,7 +91,7 @@ export const AddTransactionModal = () => {
 
             <div>
               <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
-                Date
+                Date *
               </label>
               <input
                 type="date"
@@ -108,7 +111,7 @@ export const AddTransactionModal = () => {
               <select
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
-                className="input-field text-base sm:text-xs"
+                className="input-field text-base sm:text-xs cursor-pointer"
               >
                 <option value="">Select category...</option>
                 {categories.map(c => (
@@ -119,14 +122,14 @@ export const AddTransactionModal = () => {
 
             <div>
               <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
-                Card / Payment Source
+                Payment Source
               </label>
               <select
                 value={cardId}
                 onChange={(e) => setCardId(e.target.value)}
-                className="input-field text-base sm:text-xs"
+                className="input-field text-base sm:text-xs cursor-pointer"
               >
-                <option value="">Select account...</option>
+                <option value="">💵 Cash / Wallet (No card)</option>
                 {cards.map(card => (
                   <option key={card.id} value={card.id}>{card.name} (•{card.masked})</option>
                 ))}
@@ -151,14 +154,14 @@ export const AddTransactionModal = () => {
             <button
               type="button"
               onClick={() => closeModal('addTx')}
-              className="flex-1 btn-secondary text-xs py-2"
+              className="flex-1 btn-secondary text-xs py-2 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 btn-primary text-xs py-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 btn-primary text-xs py-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {isSubmitting ? 'Recording...' : 'Save Transaction'}
             </button>

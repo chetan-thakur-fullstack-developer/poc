@@ -15,15 +15,7 @@ export const GoalDetailModal = () => {
     handleDeposit,
     getGoalStatus,
     formatMoney,
-    showAddTxModal,
-    setShowAddTxModal,
-    handleAddManualTx,
-    txDesc,
-    setTxDesc,
-    txAmount,
-    setTxAmount,
-    txType,
-    setTxType,
+    openDepositModal,
     formTitle,
     setFormTitle,
     formTarget,
@@ -32,7 +24,11 @@ export const GoalDetailModal = () => {
     setFormDate,
     formMonthly,
     setFormMonthly,
-    formApr
+    formApr,
+    setFormApr,
+    formAccountId,
+    setFormAccountId,
+    linkedAccounts
   } = useApp();
 
   if (!detailGoal) return null;
@@ -148,6 +144,24 @@ export const GoalDetailModal = () => {
                   </div>
                 )}
               </div>
+
+              {/* Linked Account Selector Field */}
+              <div>
+                <label className="block text-xs font-bold text-[var(--text-2)] mb-1">Link Existing Account</label>
+                <select
+                  value={formAccountId}
+                  onChange={(e) => setFormAccountId(e.target.value)}
+                  className="input-field text-xs cursor-pointer"
+                >
+                  <option value="">No account linked (Manual entry)</option>
+                  {linkedAccounts.map(acc => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} — ${Number(acc.balance || 0).toLocaleString()} balance
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setIsDetailEditing(false)} className="btn-secondary text-xs px-4 py-2">Cancel</button>
                 <button type="submit" className="btn-primary text-xs px-5 py-2 text-white" style={{ backgroundColor: '#1D4ED8' }}>Save Changes</button>
@@ -166,7 +180,7 @@ export const GoalDetailModal = () => {
                   {status.label}
                 </span>
               </div>
-              <button onClick={() => setShowAddTxModal(true)} className="btn-primary text-xs !py-1.5 !px-3 cursor-pointer">
+              <button onClick={() => openDepositModal(detailGoal)} className="btn-primary text-xs !py-1.5 !px-3 cursor-pointer">
                 + Log Transaction
               </button>
             </div>
@@ -212,7 +226,7 @@ export const GoalDetailModal = () => {
         <div className="card p-6 space-y-4">
           <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
             <h4 className="font-bold text-sm text-[var(--text-1)]">Activity &amp; Ledger</h4>
-            <button onClick={() => setShowAddTxModal(true)} className="btn-secondary text-xs !py-1 !px-2.5 cursor-pointer">
+            <button onClick={() => openDepositModal(detailGoal)} className="btn-secondary text-xs !py-1 !px-2.5 cursor-pointer">
               + Add Entry
             </button>
           </div>

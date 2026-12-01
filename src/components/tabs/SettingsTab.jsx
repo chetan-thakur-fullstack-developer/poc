@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { checkSupabaseConnection, isSupabaseConfigured } from '../../services/supabase.js';
-import { LogOut } from 'lucide-react';
+import { LogOut, Plus, Pencil, Trash2, X } from 'lucide-react';
 
 export const SettingsTab = () => {
   const {
@@ -15,6 +15,7 @@ export const SettingsTab = () => {
     portfolioData,
     accountsData,
     expensesData,
+    setExpensesData,
     transactions,
     syncToCloud,
     isSyncing,
@@ -31,6 +32,91 @@ export const SettingsTab = () => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [updatingPassword, setUpdatingPassword] = useState(false);
+
+  // Expense Categories Modal State for Add & Edit
+  const [showCatModal, setShowCatModal] = useState(false);
+  const [editingCategory, setEditingCategory] = useState(null);
+  const [catName, setCatName] = useState('');
+  const [catEmoji, setCatEmoji] = useState('🛒');
+  const [catCap, setCatCap] = useState('');
+  const [catGroup, setCatGroup] = useState('Essentials');
+
+  const handleOpenAddCategory = () => {
+    setEditingCategory(null);
+    setCatName('');
+    setCatEmoji('🛒');
+    setCatCap('');
+    setCatGroup('Essentials');
+    setShowCatModal(true);
+  };
+
+  const handleOpenEditCategory = (cat) => {
+    setEditingCategory(cat);
+    setCatName(cat.label || cat.name || '');
+    setCatEmoji(cat.emoji || '🛒');
+    setCatCap(String(cat.cap || 500));
+    setCatGroup(cat.group || 'Essentials');
+    setShowCatModal(true);
+  };
+
+  const handleSaveCategory = (e) => {
+    e.preventDefault();
+    if (!catName.trim()) return;
+
+    const categories = expensesData?.categories || [];
+
+    if (editingCategory) {
+      // Update existing category
+      const updated = categories.map(c => c.id === editingCategory.id ? {
+        ...c,
+        label: catName.trim(),
+        name: catName.trim(),
+        emoji: catEmoji || '🛒',
+        cap: parseFloat(catCap) || 500,
+        group: catGroup || 'Essentials'
+      } : c);
+
+      setExpensesData(prev => ({ ...prev, categories: updated }));
+      showToast(`Category "${catName}" updated successfully!`, 'success');
+    } else {
+      // Add new category
+      const newCat = {
+        id: `cat_${Date.now()}`,
+        label: catName.trim(),
+        name: catName.trim(),
+        emoji: catEmoji || '🛒',
+        cap: parseFloat(catCap) || 500,
+        group: catGroup || 'Essentials'
+      };
+
+      setExpensesData(prev => ({
+        ...prev,
+        categories: [...categories, newCat]
+      }));
+      showToast(`Category "${catName}" added successfully!`, 'success');
+    }
+
+    setShowCatModal(false);
+    setEditingCategory(null);
+    setCatName('');
+    setCatCap('');
+  };
+
+  const handleDeleteCategory = (catId, catLabel) => {
+    showConfirmModal({
+      title: `Delete category "${catLabel}"?`,
+      message: `Are you sure you want to delete this expense category?`,
+      confirmText: 'Delete Category',
+      isDanger: true,
+      onConfirm: () => {
+        setExpensesData(prev => ({
+          ...prev,
+          categories: (prev?.categories || []).filter(c => c.id !== catId)
+        }));
+        showToast(`Category "${catLabel}" deleted`, 'info');
+      }
+    });
+  };
 
   const handleUpdatePassword = async () => {
     if (!newPassword || newPassword.length < 6) {
@@ -616,7 +702,7 @@ export const SettingsTab = () => {
           )}
 
           {/* ─────────────────────────────────────────────────────────────
-              5. EXPENSE CATEGORIES
+              5. EXPENSE CATEGORIES (Dynamic Add, Edit & Delete)
               ───────────────────────────────────────────────────────────── */}
           {activeSection === 'categories' && (
             <div className="card p-6 space-y-6 animate-fadeIn">
@@ -626,38 +712,48 @@ export const SettingsTab = () => {
                   <p className="text-xs text-[var(--text-3)]">Customize categories, emoji icons, and monthly budget caps.</p>
                 </div>
                 <button
-                  onClick={() => showToast('Category saved!', 'info')}
-                  className="btn btn-ghost text-xs !py-1.5 !px-3"
+                  onClick={handleOpenAddCategory}
+                  className="btn btn-primary text-xs !py-2 !px-4 cursor-pointer flex items-center gap-1.5"
                 >
-                  + Add Category
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Category</span>
                 </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                {[
-                  { name: 'Housing & Rent', emoji: '🏠', cap: 2800, group: 'Essentials' },
-                  { name: 'Groceries & Markets', emoji: '🛒', cap: 950, group: 'Essentials' },
-                  { name: 'Utilities & Power', emoji: '⚡', cap: 350, group: 'Essentials' },
-                  { name: 'Dining Out & Drinks', emoji: '🍽️', cap: 600, group: 'Lifestyle' },
-                  { name: 'Transportation & Gas', emoji: '🚗', cap: 450, group: 'Essentials' },
-                  { name: 'Health & Medical', emoji: '🩺', cap: 250, group: 'Essentials' },
-                  { name: 'Entertainment & Fun', emoji: '🎬', cap: 400, group: 'Lifestyle' },
-                  { name: 'Travel & Vacations', emoji: '✈️', cap: 800, group: 'Lifestyle' }
-                ].map((c, idx) => (
+                {(expensesData?.categories || []).map((c) => (
                   <div
-                    key={idx}
-                    className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between"
+                    key={c.id}
+                    className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">{c.emoji}</span>
-                      <div>
-                        <div className="font-bold text-[var(--text-1)]">{c.name}</div>
-                        <div className="text-[10px] text-[var(--text-3)]">{c.group}</div>
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <span className="text-base shrink-0">{c.emoji || '🛒'}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-[var(--text-1)] truncate">{c.label || c.name}</div>
+                        <div className="text-[10px] text-[var(--text-3)]">{c.group || 'Essentials'}</div>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <div className="font-mono font-bold text-emerald-400">${c.cap}/mo</div>
-                      <span className="text-[9px] text-[var(--text-3)]">Limit</span>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right">
+                        <div className="font-mono font-bold text-emerald-400">${c.cap || 500}/mo</div>
+                        <span className="text-[9px] text-[var(--text-3)]">Limit</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => handleOpenEditCategory(c)}
+                          className="p-1.5 rounded hover:bg-[var(--surface-3)] text-[var(--text-3)] hover:text-[var(--text-1)] cursor-pointer"
+                          title="Edit category"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteCategory(c.id, c.label || c.name)}
+                          className="p-1.5 rounded hover:bg-rose-500/10 text-[var(--text-3)] hover:text-rose-500 cursor-pointer"
+                          title="Delete category"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1006,6 +1102,93 @@ export const SettingsTab = () => {
 
         </div>
       </div>
+
+      {/* Add / Edit Expense Category Modal */}
+      {showCatModal && (
+        <div className="fixed inset-0 z-[99999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="card p-6 bg-[var(--surface)] border border-[var(--border)] max-w-md w-full space-y-4 shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <div>
+                <h3 className="font-bold text-sm text-[var(--text-1)]">
+                  {editingCategory ? 'Edit Expense Category' : 'Add Expense Category'}
+                </h3>
+                <p className="text-xs text-[var(--text-3)]">Configure category name, emoji icon, and monthly limit</p>
+              </div>
+              <button onClick={() => setShowCatModal(false)} className="p-1.5 rounded-lg bg-[var(--surface-2)] text-[var(--text-2)] hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveCategory} className="space-y-4">
+              <div>
+                <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Category Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Subscriptions or Groceries"
+                  value={catName}
+                  onChange={(e) => setCatName(e.target.value)}
+                  className="input-field text-xs w-full"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Emoji Icon</label>
+                  <input
+                    type="text"
+                    maxLength="4"
+                    value={catEmoji}
+                    onChange={(e) => setCatEmoji(e.target.value)}
+                    className="input-field text-xs w-full text-center text-lg"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Monthly Limit ($)</label>
+                  <input
+                    type="number"
+                    step="1"
+                    required
+                    placeholder="500"
+                    value={catCap}
+                    onChange={(e) => setCatCap(e.target.value)}
+                    className="input-field text-xs font-mono font-bold w-full"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Group / Classification</label>
+                <select
+                  value={catGroup}
+                  onChange={(e) => setCatGroup(e.target.value)}
+                  className="input-field text-xs cursor-pointer w-full"
+                >
+                  <option value="Essentials">Essentials</option>
+                  <option value="Lifestyle">Lifestyle</option>
+                  <option value="Savings & Investments">Savings & Investments</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => setShowCatModal(false)}
+                  className="btn-secondary px-4 py-2 text-xs font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary px-4 py-2 text-xs font-medium cursor-pointer"
+                >
+                  {editingCategory ? 'Save changes' : 'Add category'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -9,6 +9,7 @@ import { useAuth } from './AuthContext.jsx';
 import { api } from '../services/api.js';
 import { isSupabaseConfigured, supabase } from '../services/supabase.js';
 import { enqueueMutation } from '../services/offlineQueue.js';
+import { recordMonthlySnapshot, getLocalSnapshots, computeMoMGrowth } from '../services/snapshotService.js';
 
 const AppContext = createContext();
 
@@ -213,6 +214,30 @@ export const AppProvider = ({ children }) => {
   });
 
   const linkedAccounts = accountsData?.linked || [];
+
+  const linkedAccs = linkedAccounts.filter(a => !a.isExcluded);
+  const totalAssets = linkedAccs
+    .filter(a => a.type !== 'credit')
+    .reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
+  const totalLiabilities = linkedAccs
+    .filter(a => a.type === 'credit')
+    .reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
+  const netWorth = totalAssets - totalLiabilities;
+
+  useEffect(() => {
+    if (netWorth !== 0) {
+      recordMonthlySnapshot({
+        netWorth,
+        totalAssets,
+        totalLiabilities,
+        liquidCash: totalAssets * 0.3,
+        investments: totalAssets * 0.7
+      }, supabase, user?.id);
+    }
+  }, [netWorth, totalAssets, totalLiabilities, user?.id]);
+
+  const localSnapshots = getLocalSnapshots();
+  const netWorthGrowth = computeMoMGrowth(localSnapshots, netWorth);
 
   // 6. Expenses State
   const [expensesData, setExpensesData] = useState(() => {
@@ -477,30 +502,34 @@ export const AppProvider = ({ children }) => {
     }
   }, [user?.id, isDemoUser]);
 
-  // Persist to localStorage ONLY for demo user. Real users persist directly to Supabase DB.
+  // Persist to localStorage for demo and local users
   useEffect(() => {
-    if (isDemoUser) {
-      localStorage.setItem('ew_demo_portfolio', JSON.stringify(portfolioData));
-    }
-  }, [portfolioData, isDemoUser]);
+    try {
+      const key = isDemoUser ? 'ew_demo_portfolio' : `ew_user_${user?.id || 'real'}_portfolio`;
+      localStorage.setItem(key, JSON.stringify(portfolioData));
+    } catch (_) {}
+  }, [portfolioData, isDemoUser, user?.id]);
 
   useEffect(() => {
-    if (isDemoUser) {
-      localStorage.setItem('ew_demo_accounts', JSON.stringify(accountsData));
-    }
-  }, [accountsData, isDemoUser]);
+    try {
+      const key = isDemoUser ? 'ew_demo_accounts' : `ew_user_${user?.id || 'real'}_accounts`;
+      localStorage.setItem(key, JSON.stringify(accountsData));
+    } catch (_) {}
+  }, [accountsData, isDemoUser, user?.id]);
 
   useEffect(() => {
-    if (isDemoUser) {
-      localStorage.setItem('ew_demo_expenses', JSON.stringify(expensesData));
-    }
-  }, [expensesData, isDemoUser]);
+    try {
+      const key = isDemoUser ? 'ew_demo_expenses' : `ew_user_${user?.id || 'real'}_expenses`;
+      localStorage.setItem(key, JSON.stringify(expensesData));
+    } catch (_) {}
+  }, [expensesData, isDemoUser, user?.id]);
 
   useEffect(() => {
-    if (isDemoUser) {
-      localStorage.setItem('ew_demo_transactions', JSON.stringify(transactions));
-    }
-  }, [transactions, isDemoUser]);
+    try {
+      const key = isDemoUser ? 'ew_demo_transactions' : `ew_user_${user?.id || 'real'}_transactions`;
+      localStorage.setItem(key, JSON.stringify(transactions));
+    } catch (_) {}
+  }, [transactions, isDemoUser, user?.id]);
 
   // Modals Visibility State
   const [modals, setModals] = useState({
@@ -747,6 +776,9 @@ export const AppProvider = ({ children }) => {
         monthly: monthlyVal,
         date: formDate,
         color: formColor,
+        linkedAccountId: formAccountId,
+        linkedAccountName: linkedName,
+        allocatedPct: formAccountId ? formAllocPct : (detailGoal.allocatedPct || 0),
         apr: formType === 'paydown' ? parseFloat(formApr) || 0 : undefined,
         minPayment: formType === 'paydown' ? parseFloat(formMinPayment) || 0 : undefined
       };
@@ -1180,6 +1212,22 @@ export const AppProvider = ({ children }) => {
     });
   };
 
+  const updateFullPortfolioYear = (yearIndex, yearData) => {
+    setPortfolioData(prev => {
+      const updated = { ...prev };
+      const list = [...updated.defaultAccountData];
+      if (list[yearIndex]) {
+        list[yearIndex] = { ...yearData };
+      }
+      updated.defaultAccountData = list;
+      return updated;
+    });
+  };
+
+  const setPortfolioCategories = (newCategories) => {
+    setPortfolioData(prev => ({ ...prev, categories: newCategories }));
+  };
+
   const addNewPortfolioYear = (yearStr) => {
     let targetIndex = 0;
     let exists = false;
@@ -1239,6 +1287,17 @@ export const AppProvider = ({ children }) => {
       };
     });
     showToast(`Added new category: "${label}"`, 'success');
+  };
+
+  const deletePortfolioCategory = (catKey) => {
+    setPortfolioData(prev => {
+      const updatedCategories = (prev.categories || []).filter(c => c.key !== catKey);
+      return {
+        ...prev,
+        categories: updatedCategories
+      };
+    });
+    showToast('Portfolio category removed from active view (archived years preserved)', 'success');
   };
 
   const deletePortfolioYear = (yearIndex) => {
@@ -1429,6 +1488,11 @@ export const AppProvider = ({ children }) => {
         formatMoney,
         privacyMask,
         setPrivacyMask,
+        netWorth,
+        totalAssets,
+        totalLiabilities,
+        netWorthGrowth,
+        localSnapshots,
         portfolioData,
         setPortfolioData,
         accountsData,
@@ -1446,8 +1510,11 @@ export const AppProvider = ({ children }) => {
         addTransaction,
         deleteTransaction,
         updatePortfolioYear,
+        updateFullPortfolioYear,
+        setPortfolioCategories,
         addNewPortfolioYear,
         addNewPortfolioCategory,
+        deletePortfolioCategory,
         deletePortfolioYear,
         resetPortfolioYearValues,
         goals,

@@ -6,7 +6,9 @@ export const AddAccountModal = () => {
 
   const [name, setName] = useState('');
   const [institution, setInstitution] = useState('Chase');
+  const [customInstitution, setCustomInstitution] = useState('');
   const [type, setType] = useState('checking');
+  const [customType, setCustomType] = useState('');
   const [mask, setMask] = useState('');
   const [balance, setBalance] = useState('');
   const [color, setColor] = useState('#8B5CF6');
@@ -20,10 +22,13 @@ export const AddAccountModal = () => {
     setIsSubmitting(true);
 
     try {
+      const finalInstitution = institution === 'Other' ? (customInstitution.trim() || 'Other') : institution;
+      const finalType = type === 'Other' ? (customType.trim() || 'Other') : type;
+
       addAccount({
         name,
-        institution,
-        type,
+        institution: finalInstitution,
+        type: finalType,
         mask: mask || Math.floor(1000 + Math.random() * 9000).toString(),
         balance: parseFloat(balance) || 0,
         color,
@@ -34,30 +39,32 @@ export const AddAccountModal = () => {
       setName('');
       setBalance('');
       setMask('');
+      setCustomInstitution('');
+      setCustomType('');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
-      <div className="card relative w-full max-w-md p-6 bg-[var(--surface)] border border-[var(--border-strong)] rounded-2xl shadow-2xl">
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="card relative w-full max-w-md p-6 bg-[var(--surface)] border border-[var(--border-strong)] rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
         <button
           onClick={() => closeModal('addAccount')}
-          className="absolute top-4 right-4 text-[var(--text-3)] hover:text-[var(--text-1)] text-lg"
+          className="absolute top-4 right-4 text-[var(--text-3)] hover:text-[var(--text-1)] text-lg cursor-pointer"
         >
           ✕
         </button>
 
-        <h3 className="text-base font-bold text-[var(--text-1)] mb-1">Link or Add Account</h3>
+        <h3 className="text-base font-bold text-[var(--text-1)] mb-1">Add Manual Account</h3>
         <p className="text-xs text-[var(--text-3)] mb-4">
-          Connect your checking, savings, credit, or investment accounts.
+          Connect your checking, savings, credit, investment, or loan accounts.
         </p>
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
-              Account Name
+              Account Name *
             </label>
             <input
               type="text"
@@ -65,7 +72,7 @@ export const AddAccountModal = () => {
               placeholder="e.g. Chase Sapphire or Fidelity Brokerage"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="input-field text-base sm:text-xs"
+              className="input-field text-xs"
             />
           </div>
 
@@ -77,7 +84,7 @@ export const AddAccountModal = () => {
               <select
                 value={institution}
                 onChange={(e) => setInstitution(e.target.value)}
-                className="input-field text-base sm:text-xs"
+                className="input-field text-xs cursor-pointer"
               >
                 <option value="Chase">Chase</option>
                 <option value="Vanguard">Vanguard</option>
@@ -97,21 +104,55 @@ export const AddAccountModal = () => {
               <select
                 value={type}
                 onChange={(e) => setType(e.target.value)}
-                className="input-field text-base sm:text-xs"
+                className="input-field text-xs cursor-pointer"
               >
                 <option value="checking">Checking</option>
                 <option value="savings">Savings / CD</option>
                 <option value="credit">Credit Card</option>
                 <option value="investment">Taxable Investment</option>
                 <option value="retirement">Retirement (401k/IRA)</option>
+                <option value="loan">Loan / Mortgage / Auto</option>
+                <option value="Other">Other</option>
               </select>
             </div>
           </div>
 
+          {institution === 'Other' && (
+            <div>
+              <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
+                Custom Institution Name *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Local Credit Union"
+                value={customInstitution}
+                onChange={(e) => setCustomInstitution(e.target.value)}
+                className="input-field text-xs"
+              />
+            </div>
+          )}
+
+          {type === 'Other' && (
+            <div>
+              <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
+                Custom Account Type *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Trust Account"
+                value={customType}
+                onChange={(e) => setCustomType(e.target.value)}
+                className="input-field text-xs"
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
-                Current Balance ({currentCurrency})
+                Current Balance ({currentCurrency}) *
               </label>
               <input
                 type="number"
@@ -120,7 +161,7 @@ export const AddAccountModal = () => {
                 placeholder="0.00"
                 value={balance}
                 onChange={(e) => setBalance(e.target.value)}
-                className="input-field text-xs font-mono"
+                className="input-field text-xs font-mono font-bold"
               />
             </div>
 
@@ -150,7 +191,7 @@ export const AddAccountModal = () => {
                   type="button"
                   onClick={() => setColor(c)}
                   style={{ backgroundColor: c }}
-                  className={`w-7 h-7 rounded-lg transition-transform ${color === c ? 'scale-110 ring-2 ring-white' : 'opacity-70 hover:opacity-100'}`}
+                  className={`w-7 h-7 rounded-lg transition-transform cursor-pointer ${color === c ? 'scale-110 ring-2 ring-white' : 'opacity-70 hover:opacity-100'}`}
                 />
               ))}
             </div>
@@ -160,14 +201,14 @@ export const AddAccountModal = () => {
             <button
               type="button"
               onClick={() => closeModal('addAccount')}
-              className="flex-1 btn-secondary text-xs py-2"
+              className="flex-1 btn-secondary text-xs py-2.5 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 btn-primary text-xs py-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 btn-primary text-xs py-2.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {isSubmitting ? 'Adding...' : 'Add Account'}
             </button>

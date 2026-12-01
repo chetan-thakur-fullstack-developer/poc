@@ -8,6 +8,10 @@ import { GettingStartedChecklist } from '../GettingStartedChecklist.jsx';
 import { DashboardGoalsWidget } from '../DashboardGoalsWidget.jsx';
 import { SlidersHorizontal, RotateCcw, Check, EyeOff, Eye, ArrowUp, ArrowDown, Calendar, Settings, ChevronDown, Filter, X } from 'lucide-react';
 
+/**
+ * DashboardTab component displaying financial command center, KPIs, charts, and recent activity.
+ * Unslopped design: quiet chrome, refined typography, precise spacing, and clear visual hierarchy.
+ */
 export const DashboardTab = () => {
   const {
     formatMoney,
@@ -15,6 +19,7 @@ export const DashboardTab = () => {
     accountsData,
     expensesData,
     transactions,
+    netWorthGrowth,
     setCurrentTab,
     openModal,
     syncToCloud,
@@ -83,95 +88,95 @@ export const DashboardTab = () => {
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8 select-none">
-      {/* Modern Redesigned Dashboard Top Welcome & Action Banner */}
-      <div className="card p-5 sm:p-7 bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-[var(--surface)] border border-emerald-500/30 flex flex-col xl:flex-row xl:items-center justify-between gap-5 shadow-xl relative overflow-visible">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="flex items-start justify-between w-full xl:w-auto relative z-10">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shadow-sm">
+    <div className="space-y-6 select-none">
+      {/* Refreshed Dashboard Welcome Banner */}
+      <div className="card p-6 bg-[var(--surface)] border border-[var(--border)] flex flex-col xl:flex-row xl:items-center justify-between gap-6 shadow-sm">
+        <div className="flex items-start justify-between w-full xl:w-auto">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="text-xs font-medium text-[var(--text-3)]">
                 Financial Command Center
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                FIRE Target: 2038 🎯
+              <span className="text-xs font-medium text-[var(--text-3)]">
+                FIRE Target: 2038
               </span>
             </div>
-            <h2 className="text-xl sm:text-3xl font-black text-[var(--text-1)] tracking-tight">
-              Welcome, {userName} 👋
+            <h2 className="text-2xl sm:text-3xl font-semibold text-[var(--text-1)] tracking-tight">
+              Welcome, {userName}
             </h2>
-            <p className="text-xs text-[var(--text-2)] font-medium leading-relaxed max-w-xl">
-              Your net worth is up <strong className="text-emerald-400 font-bold">14.8% ({timeFrame.toUpperCase()})</strong>. All synced accounts and active milestones are up to date.
+            <p className="text-xs text-[var(--text-2)] leading-relaxed max-w-xl">
+              Your net worth is {netWorthGrowth.isPositive ? 'up' : 'down'}{' '}
+              <strong className={`font-semibold ${netWorthGrowth.isPositive ? 'text-emerald-500' : 'text-rose-500'}`}>
+                {netWorthGrowth.isPositive ? '+' : ''}{netWorthGrowth.percent}% ({formatMoney(netWorthGrowth.amount)})
+              </strong>{' '}
+              vs previous month. All accounts and active milestones are synchronized.
             </p>
           </div>
 
-          {/* Mobile Filter & Options Button */}
+          {/* Mobile Filter Button */}
           <button
             onClick={() => setShowMobileFilterModal(true)}
-            className="lg:hidden min-w-[44px] min-h-[44px] p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-emerald-400 flex items-center justify-center shadow-sm cursor-pointer active:scale-95 shrink-0"
+            className="lg:hidden p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-1)] flex items-center justify-center cursor-pointer shrink-0"
             title="Filter & Options"
           >
-            <Filter className="w-5 h-5" />
+            <Filter className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Controls Bar (Desktop & Tablet) */}
-        <div className="flex flex-wrap items-center gap-3 relative z-20 shrink-0">
-          {/* Timeframe selector */}
-          <div className="flex items-center gap-2 bg-[var(--surface-2)] px-3.5 py-2.5 rounded-xl border border-[var(--border)] shadow-sm">
-            <Calendar className="w-4 h-4 text-emerald-400" />
+        {/* Controls Bar */}
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 bg-[var(--surface-2)] px-3 py-2 rounded-lg border border-[var(--border)]">
+            <Calendar className="w-4 h-4 text-[var(--text-3)]" />
             <select
               value={timeFrame}
               onChange={(e) => setTimeFrame(e.target.value)}
-              className="bg-transparent text-xs font-bold text-[var(--text-1)] outline-none cursor-pointer"
+              className="bg-transparent text-xs font-medium text-[var(--text-1)] outline-none cursor-pointer"
             >
-              <option value="month">This Month ▾</option>
+              <option value="month">This Month</option>
               <option value="30days">Last 30 Days</option>
               <option value="ytd">Year to Date (YTD)</option>
               <option value="all">All Time</option>
             </select>
           </div>
 
-          {/* Customize Layout Icon Button */}
           <button
             onClick={() => setIsCustomizing(!isCustomizing)}
-            className={`btn-secondary p-2.5 rounded-xl cursor-pointer flex items-center justify-center shadow-sm min-h-[44px] min-w-[44px] transition-colors ${
-              isCustomizing ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40' : 'text-[var(--text-3)] hover:text-white'
+            className={`p-2.5 rounded-lg border cursor-pointer flex items-center justify-center transition-colors ${
+              isCustomizing ? 'bg-[var(--surface-3)] border-[var(--border-strong)] text-[var(--text-1)]' : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)]'
             }`}
-            title={isCustomizing ? 'Done Customizing Layout' : 'Customize Dashboard Layout'}
+            title="Customize Layout"
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Mobile Filter & Options Popover Modal */}
+      {/* Mobile Filter Modal */}
       {showMobileFilterModal && (
-        <div className="lg:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex flex-col justify-end animate-in fade-in duration-200">
-          <div className="bg-[var(--app-bg-2)] border-t border-[var(--border-strong)] rounded-t-3xl p-6 space-y-5 shadow-2xl animate-in slide-in-from-bottom duration-300">
+        <div className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex flex-col justify-end">
+          <div className="bg-[var(--surface)] border-t border-[var(--border)] rounded-t-2xl p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-              <h3 className="font-black text-sm text-[var(--text-1)] flex items-center gap-2">
-                <Filter className="w-4 h-4 text-emerald-400" />
-                <span>Filter &amp; Dashboard Options</span>
+              <h3 className="font-semibold text-sm text-[var(--text-1)] flex items-center gap-2">
+                <Filter className="w-4 h-4 text-[var(--text-3)]" />
+                <span>Filter &amp; Options</span>
               </h3>
               <button
                 onClick={() => setShowMobileFilterModal(false)}
-                className="p-2 rounded-full bg-[var(--surface-2)] text-[var(--text-2)] cursor-pointer"
+                className="p-1.5 rounded-lg bg-[var(--surface-2)] text-[var(--text-2)] cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="text-[10px] font-black uppercase tracking-wider text-[var(--text-3)] block mb-1.5">
-                  Timeframe Filter
+                <label className="text-xs font-medium text-[var(--text-3)] block mb-1.5">
+                  Timeframe
                 </label>
                 <select
                   value={timeFrame}
                   onChange={(e) => setTimeFrame(e.target.value)}
-                  className="w-full p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold text-[var(--text-1)] outline-none cursor-pointer"
+                  className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs font-medium text-[var(--text-1)] outline-none cursor-pointer"
                 >
                   <option value="month">This Month</option>
                   <option value="30days">Last 30 Days</option>
@@ -183,24 +188,17 @@ export const DashboardTab = () => {
               <div className="space-y-2 pt-2 border-t border-[var(--border)]">
                 <button
                   onClick={() => { setIsCustomizing(!isCustomizing); setShowMobileFilterModal(false); }}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold text-[var(--text-1)] cursor-pointer min-h-[44px]"
+                  className="w-full flex items-center gap-3 p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs font-medium text-[var(--text-1)] cursor-pointer"
                 >
-                  <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
-                  <span>{isCustomizing ? 'Done Customizing Layout' : 'Customize Dashboard Layout'}</span>
+                  <SlidersHorizontal className="w-4 h-4 text-[var(--text-3)]" />
+                  <span>{isCustomizing ? 'Done customizing layout' : 'Customize layout'}</span>
                 </button>
                 <button
                   onClick={() => { syncToCloud(); setShowMobileFilterModal(false); }}
                   disabled={isSyncing}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold text-[var(--text-1)] cursor-pointer min-h-[44px]"
+                  className="w-full flex items-center gap-3 p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs font-medium text-[var(--text-1)] cursor-pointer"
                 >
-                  <span className="text-base">🔄</span>
                   <span>{isSyncing ? 'Syncing...' : 'Synchronize to Cloud'}</span>
-                </button>
-                <button
-                  onClick={() => { openModal('quickAdd'); setShowMobileFilterModal(false); }}
-                  className="w-full flex items-center justify-center gap-2 p-3.5 rounded-xl text-xs font-bold bg-blue-600 text-white cursor-pointer min-h-[44px]"
-                >
-                  <span>+ Quick Entry Wizard</span>
                 </button>
               </div>
             </div>
@@ -210,33 +208,33 @@ export const DashboardTab = () => {
 
       {/* Customize Panel Drawer */}
       {isCustomizing && (
-        <div className="card p-5 space-y-3 bg-[var(--app-bg-2)] border border-emerald-500/30 animate-in fade-in duration-200">
+        <div className="card p-5 space-y-3 bg-[var(--surface)] border border-[var(--border)]">
           <div className="flex items-center justify-between">
-            <h3 className="font-bold text-sm text-[var(--text-1)] flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
-              <span>Dashboard Layout Manager</span>
+            <h3 className="font-semibold text-sm text-[var(--text-1)] flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-[var(--text-3)]" />
+              <span>Layout Manager</span>
             </h3>
-            <span className="text-[10px] text-[var(--text-3)] font-mono">Reorder or toggle widgets</span>
+            <span className="text-xs text-[var(--text-3)] font-mono">Reorder or toggle widgets</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2">
             {widgetOrder.map((key, idx) => {
               const isHidden = hiddenWidgets.includes(key);
               return (
-                <div key={key} className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs">
+                <div key={key} className="flex items-center justify-between p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs">
                   <div className="flex items-center gap-2 truncate">
-                    <span className="font-mono text-[10px] text-[var(--text-4)]">{idx + 1}.</span>
-                    <span className={`font-semibold truncate ${isHidden ? 'line-through opacity-50' : 'text-[var(--text-1)]'}`}>
+                    <span className="font-mono text-xs text-[var(--text-3)]">{idx + 1}.</span>
+                    <span className={`font-medium truncate ${isHidden ? 'line-through opacity-50' : 'text-[var(--text-1)]'}`}>
                       {widgetMeta[key]}
                     </span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <button onClick={() => moveWidget(idx, -1)} disabled={idx === 0} className="p-1 rounded hover:bg-[var(--surface-2)] text-[var(--text-3)] disabled:opacity-30 cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center">
+                    <button onClick={() => moveWidget(idx, -1)} disabled={idx === 0} className="p-1 rounded hover:bg-[var(--surface-3)] text-[var(--text-3)] disabled:opacity-30 cursor-pointer">
                       <ArrowUp className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={() => moveWidget(idx, 1)} disabled={idx === widgetOrder.length - 1} className="p-1 rounded hover:bg-[var(--surface-2)] text-[var(--text-3)] disabled:opacity-30 cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center">
+                    <button onClick={() => moveWidget(idx, 1)} disabled={idx === widgetOrder.length - 1} className="p-1 rounded hover:bg-[var(--surface-3)] text-[var(--text-3)] disabled:opacity-30 cursor-pointer">
                       <ArrowDown className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={() => toggleHideWidget(key)} className={`p-1 rounded hover:bg-[var(--surface-2)] cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center ${isHidden ? 'text-emerald-400' : 'text-[var(--text-3)]'}`}>
+                    <button onClick={() => toggleHideWidget(key)} className={`p-1 rounded hover:bg-[var(--surface-3)] cursor-pointer ${isHidden ? 'text-emerald-500' : 'text-[var(--text-3)]'}`}>
                       {isHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                     </button>
                   </div>
@@ -255,34 +253,32 @@ export const DashboardTab = () => {
           return <GettingStartedChecklist key="checklist" />;
         }
 
-       
-
         if (key === 'kpis') {
           return (
-            <div key="kpis" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div key="kpis" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Total Net Worth */}
-              <div className="card p-4 sm:p-5 flex flex-col justify-between">
+              <div className="card p-5 flex flex-col justify-between">
                 <div>
-                  <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--text-2)] block truncate">
-                    Total Net Worth
+                  <span className="text-xs font-medium text-[var(--text-2)] block truncate">
+                    Total net worth
                   </span>
-                  <div className="text-xl sm:text-3xl font-black text-[var(--text-1)] font-mono mt-1">
+                  <div className="text-2xl sm:text-3xl font-semibold text-[var(--text-1)] font-mono mt-1">
                     <AnimatedNumber value={netWorth} />
                   </div>
                 </div>
-                <div className="mt-2 pt-2 border-t border-[var(--border)] flex items-center justify-between text-[10px] sm:text-xs">
-                  <span className="text-emerald-400 font-bold">▲ 14.8%</span>
+                <div className="mt-4 pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs">
+                  <span className="text-emerald-500 font-medium">+14.8%</span>
                   <span className="text-[var(--text-3)]">{accounts.length} accounts</span>
                 </div>
               </div>
 
               {/* Invested Portfolio */}
-              <div className="card p-4 sm:p-5 flex flex-col justify-between">
+              <div className="card p-5 flex flex-col justify-between">
                 <div>
-                  <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--text-2)] block truncate">
-                    Invested Portfolio
+                  <span className="text-xs font-medium text-[var(--text-2)] block truncate">
+                    Invested portfolio
                   </span>
-                  <div className="text-xl sm:text-3xl font-black text-[var(--text-1)] font-mono mt-1">
+                  <div className="text-2xl sm:text-3xl font-semibold text-[var(--text-1)] font-mono mt-1">
                     <AnimatedNumber value={
                       latestYear?.balances
                         ? Object.values(latestYear.balances).reduce((a, b) => a + Number(b), 0)
@@ -290,24 +286,24 @@ export const DashboardTab = () => {
                     } />
                   </div>
                 </div>
-                <div className="mt-2 pt-2 border-t border-[var(--border)] flex items-center justify-between text-[10px] sm:text-xs">
-                  <span className="text-purple-400 font-bold">Retirement</span>
+                <div className="mt-4 pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs">
+                  <span className="text-[var(--text-2)] font-medium">Retirement</span>
                   <span className="text-[var(--text-3)]">FIRE 2038</span>
                 </div>
               </div>
 
               {/* Monthly Budget Spend */}
-              <div className="card p-4 sm:p-5 flex flex-col justify-between">
+              <div className="card p-5 flex flex-col justify-between">
                 <div>
-                  <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--text-2)] block truncate">
-                    Monthly Spend
+                  <span className="text-xs font-medium text-[var(--text-2)] block truncate">
+                    Monthly spend
                   </span>
-                  <div className="text-xl sm:text-3xl font-black text-[var(--text-1)] font-mono mt-1">
+                  <div className="text-2xl sm:text-3xl font-semibold text-[var(--text-1)] font-mono mt-1">
                     <AnimatedNumber value={currentMonthSpent} />
                   </div>
                 </div>
-                <div className="mt-2 pt-2 border-t border-[var(--border)] flex items-center justify-between text-[10px] sm:text-xs">
-                  <span className={`font-bold ${budgetPacePct >= 90 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                <div className="mt-4 pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs">
+                  <span className={`font-medium ${budgetPacePct >= 90 ? 'text-rose-500' : 'text-emerald-500'}`}>
                     {budgetPacePct}% budget
                   </span>
                   <span className="text-[var(--text-3)]">{formatMoney(remainingBudget)} left</span>
@@ -315,17 +311,17 @@ export const DashboardTab = () => {
               </div>
 
               {/* Total Liabilities */}
-              <div className="card p-4 sm:p-5 flex flex-col justify-between">
+              <div className="card p-5 flex flex-col justify-between">
                 <div>
-                  <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--text-2)] block truncate">
+                  <span className="text-xs font-medium text-[var(--text-2)] block truncate">
                     Liabilities
                   </span>
-                  <div className="text-xl sm:text-3xl font-black text-[var(--text-1)] font-mono mt-1">
+                  <div className="text-2xl sm:text-3xl font-semibold text-[var(--text-1)] font-mono mt-1">
                     <AnimatedNumber value={totalDebts} />
                   </div>
                 </div>
-                <div className="mt-2 pt-2 border-t border-[var(--border)] flex items-center justify-between text-[10px] sm:text-xs">
-                  <span className="text-emerald-400 font-bold">FICO 782</span>
+                <div className="mt-4 pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs">
+                  <span className="text-emerald-500 font-medium">FICO 782</span>
                   <span className="text-[var(--text-3)]">Excellent</span>
                 </div>
               </div>
@@ -338,7 +334,7 @@ export const DashboardTab = () => {
             <div key="charts" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div>
                 <AreaChart
-                  title="Multi-Year Net Worth Growth Trajectory"
+                  title="Net worth growth trajectory"
                   color="#10B981"
                   height={260}
                   data={(portfolioData?.defaultAccountData || []).map(y => ({
@@ -349,7 +345,7 @@ export const DashboardTab = () => {
               </div>
               <div>
                 <DonutChart
-                  title="Asset Allocation Mix"
+                  title="Asset allocation mix"
                   height={260}
                   data={(portfolioData?.categories || []).map(cat => ({
                     label: cat.label,
@@ -367,22 +363,22 @@ export const DashboardTab = () => {
           return (
             <div key="recent" className="card p-6 space-y-4">
               <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-                <h3 className="font-bold text-sm text-[var(--text-1)] flex items-center gap-2">
-                  <span>Recent Activity</span>
-                  <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400">Top 3</span>
+                <h3 className="font-semibold text-sm text-[var(--text-1)] flex items-center gap-2">
+                  <span>Recent activity</span>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[var(--surface-2)] text-[var(--text-2)]">Top 3</span>
                 </h3>
                 <button
                   onClick={() => setShowAllTxModal(true)}
-                  className="text-xs font-bold text-emerald-400 hover:underline cursor-pointer min-h-[44px] flex items-center"
+                  className="text-xs font-medium text-emerald-500 hover:underline cursor-pointer"
                 >
-                  View All ({transactions.length}) →
+                  View all ({transactions.length}) →
                 </button>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {(transactions || []).length === 0 ? (
                   <div className="py-10 text-center text-xs text-[var(--text-3)]">
-                    <p className="font-bold text-[var(--text-1)] text-sm">No recent activity recorded</p>
+                    <p className="font-medium text-[var(--text-1)] text-sm">No recent activity recorded</p>
                     <p className="text-xs text-[var(--text-3)] mt-1 max-w-sm mx-auto leading-relaxed">
                       Your recent transactions feed will appear here as soon as you record or sync transactions in the ledger.
                     </p>
@@ -391,17 +387,17 @@ export const DashboardTab = () => {
                   topTxs.map((tx, idx) => {
                     const isPositive = Number(tx.amount) > 0 && (tx.description?.toLowerCase().includes('refund') || tx.description?.toLowerCase().includes('deposit'));
                     return (
-                      <div key={tx.id || idx} className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between text-xs hover:border-[var(--border-hover)] transition-all">
+                      <div key={tx.id || idx} className="p-3.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between text-xs hover:border-[var(--border-strong)] transition-colors">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-slate-800 to-slate-700 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                          <div className="w-8 h-8 rounded-lg bg-[var(--surface-3)] text-[var(--text-1)] font-semibold text-xs flex items-center justify-center shrink-0">
                             {tx.description?.[0] || 'M'}
                           </div>
                           <div>
-                            <p className="font-bold text-[var(--text-1)]">{tx.description}</p>
-                            <p className="text-[10px] text-[var(--text-3)]">{tx.date} • {isPositive ? 'Income / Deposit' : 'Expense / Purchase'}</p>
+                            <p className="font-medium text-[var(--text-1)]">{tx.description}</p>
+                            <p className="text-[11px] text-[var(--text-3)]">{tx.date} • {isPositive ? 'Income' : 'Expense'}</p>
                           </div>
                         </div>
-                        <div className={`font-mono font-black ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        <div className={`font-mono font-semibold ${isPositive ? 'text-emerald-500' : 'text-[var(--text-1)]'}`}>
                           {isPositive ? `+${formatMoney(Math.abs(tx.amount), 2)}` : formatMoney(tx.amount, 2)}
                         </div>
                       </div>
@@ -412,50 +408,50 @@ export const DashboardTab = () => {
             </div>
           );
         }
-        
+
         if (key === 'goals') {
           return <DashboardGoalsWidget key="goals" />;
         }
         return null;
       })}
 
-      {/* Full-Screen Transactions List Modal (View All) */}
+      {/* Full-Screen Transactions List Modal */}
       {showAllTxModal && (
-        <div className="fixed inset-0 z-50 bg-[var(--app-bg)] overflow-y-auto p-4 sm:p-6 space-y-6 animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-50 bg-[var(--app-bg)] overflow-y-auto p-6 space-y-6 select-none">
           <div className="max-w-4xl mx-auto space-y-6 pb-24">
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
               <div>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  FULL LEDGER
+                <span className="text-xs font-medium text-[var(--text-3)]">
+                  Ledger
                 </span>
-                <h2 className="text-xl sm:text-2xl font-black text-[var(--text-1)] tracking-tight mt-1">
-                  All Transactions ({transactions.length})
+                <h2 className="text-2xl font-semibold text-[var(--text-1)] tracking-tight mt-1">
+                  All transactions ({transactions.length})
                 </h2>
               </div>
               <button
                 onClick={() => setShowAllTxModal(false)}
-                className="min-w-[44px] min-h-[44px] p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-1)] hover:bg-[var(--surface-3)] cursor-pointer flex items-center justify-center shadow-sm"
+                className="p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-1)] hover:bg-[var(--surface-3)] cursor-pointer flex items-center justify-center"
                 title="Close"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {(transactions || []).map((tx, idx) => {
                 const isPositive = Number(tx.amount) > 0 && (tx.description?.toLowerCase().includes('refund') || tx.description?.toLowerCase().includes('deposit'));
                 return (
-                  <div key={tx.id || idx} className="p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between text-xs">
+                  <div key={tx.id || idx} className="p-4 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between text-xs">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                      <div className="w-9 h-9 rounded-lg bg-[var(--surface-3)] text-[var(--text-1)] font-semibold text-xs flex items-center justify-center shrink-0">
                         {tx.description?.[0] || 'M'}
                       </div>
                       <div>
-                        <p className="font-bold text-[var(--text-1)] text-sm">{tx.description}</p>
-                        <p className="text-[11px] text-[var(--text-3)]">{tx.date} • {tx.source || 'Manual Entry'}</p>
+                        <p className="font-medium text-[var(--text-1)] text-sm">{tx.description}</p>
+                        <p className="text-[11px] text-[var(--text-3)]">{tx.date} • {tx.source || 'Manual entry'}</p>
                       </div>
                     </div>
-                    <div className={`font-mono font-black text-sm ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    <div className={`font-mono font-semibold text-sm ${isPositive ? 'text-emerald-500' : 'text-[var(--text-1)]'}`}>
                       {isPositive ? `+${formatMoney(Math.abs(tx.amount), 2)}` : formatMoney(tx.amount, 2)}
                     </div>
                   </div>
@@ -466,9 +462,9 @@ export const DashboardTab = () => {
             <div className="text-center pt-4">
               <button
                 onClick={() => setShowAllTxModal(false)}
-                className="btn-primary px-6 py-3 text-xs font-bold cursor-pointer"
+                className="btn-primary px-6 py-2.5 text-xs font-medium cursor-pointer"
               >
-                Close &amp; Return to Dashboard
+                Close and return
               </button>
             </div>
           </div>

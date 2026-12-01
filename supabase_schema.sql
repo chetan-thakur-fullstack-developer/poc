@@ -99,6 +99,20 @@ create table if not exists public.goals (
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
+-- 7. NET WORTH SNAPSHOTS (Historical month-end or periodic snapshots for accurate MoM/YoY growth)
+create table if not exists public.net_worth_snapshots (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null default auth.uid(),
+  year_month text not null, -- e.g. '2026-11'
+  net_worth numeric not null default 0,
+  total_assets numeric not null default 0,
+  total_liabilities numeric not null default 0,
+  liquid_cash numeric not null default 0,
+  investments numeric not null default 0,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  unique(user_id, year_month)
+);
+
 -- ==============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- Strict Isolation: Real users only ever access their own user_id data.
@@ -164,6 +178,17 @@ create policy "Users view own goals or demo" on public.goals
 
 drop policy if exists "Users manage own goals" on public.goals;
 create policy "Users manage own goals" on public.goals
+  for all using (auth.uid() = user_id or auth.uid() is null) with check (auth.uid() = user_id or auth.uid() is null);
+
+-- Net Worth Snapshots Policies
+alter table public.net_worth_snapshots enable row level security;
+
+drop policy if exists "Users view own snapshots or demo" on public.net_worth_snapshots;
+create policy "Users view own snapshots or demo" on public.net_worth_snapshots
+  for select using (auth.uid() = user_id or user_id = '00000000-0000-0000-0000-000000000000' or auth.uid() is null);
+
+drop policy if exists "Users manage own snapshots" on public.net_worth_snapshots;
+create policy "Users manage own snapshots" on public.net_worth_snapshots
   for all using (auth.uid() = user_id or auth.uid() is null) with check (auth.uid() = user_id or auth.uid() is null);
 
 -- ==============================================================================

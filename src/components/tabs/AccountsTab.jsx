@@ -3,19 +3,34 @@ import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext.jsx';
 import { AnimatedNumber } from '../AnimatedNumber.jsx';
 import { EmptyState, Badge } from '../ui';
-import { Plus, Link2, Layers, TrendingUp, TrendingDown, Pencil, AlertCircle, ShieldCheck, Sparkles, Zap, Trash2, MoreVertical, X, Check } from 'lucide-react';
+import { Plus, Link2, Layers, TrendingUp, TrendingDown, Pencil, AlertCircle, ShieldCheck, Trash2, MoreVertical, X, Check, DollarSign, ChevronDown, ChevronUp } from 'lucide-react';
 
+/**
+ * AccountsTab component displaying linked and manual accounts categorized by master sections:
+ * Banks & Cash, Investments & Retirement, and Liabilities & Loans.
+ * Includes collapsible accordions (open by default), comprehensive account editing, and confirmation popup on delete.
+ */
 export const AccountsTab = () => {
-  const { accountsData, setAccountsData, transactions, formatMoney, openModal, deleteAccount, syncToCloud, isSyncing, showToast } = useApp();
+  const { accountsData, setAccountsData, transactions, formatMoney, openModal, deleteAccount, syncToCloud, isSyncing, showToast, netWorthGrowth, showConfirmModal } = useApp();
   const [filter, setFilter] = useState('all');
-  const [monthlySavingsInput, setMonthlySavingsInput] = useState(0);
   const [openRowMenuId, setOpenRowMenuId] = useState(null);
   const [menuPos, setMenuPos] = useState(null);
 
-  // Mobile Edit Account Bottom Sheet State
+  // Accordions State (Open by default on load)
+  const [bankOpen, setBankOpen] = useState(true);
+  const [investOpen, setInvestOpen] = useState(true);
+  const [liabOpen, setLiabOpen] = useState(true);
+
+  // Edit Account Comprehensive Modal State
   const [editingAccount, setEditingAccount] = useState(null);
   const [editAccName, setEditAccName] = useState('');
+  const [editAccInstitution, setEditAccInstitution] = useState('Chase');
+  const [editAccCustomInst, setEditAccCustomInst] = useState('');
+  const [editAccType, setEditAccType] = useState('checking');
+  const [editAccCustomType, setEditAccCustomType] = useState('');
   const [editAccBalance, setEditAccBalance] = useState('');
+  const [editAccMask, setEditAccMask] = useState('');
+  const [editAccColor, setEditAccColor] = useState('#8B5CF6');
 
   React.useEffect(() => {
     const handleClickOutside = (e) => {
@@ -25,11 +40,7 @@ export const AccountsTab = () => {
         setMenuPos(null);
       }
     };
-    const handleScroll = (e) => {
-      const target = e.target instanceof Element ? e.target : e.target?.parentElement;
-      if (target?.closest('.row-menu-container')) {
-        return;
-      }
+    const handleScroll = () => {
       if (openRowMenuId) {
         setOpenRowMenuId(null);
         setMenuPos(null);
@@ -45,9 +56,8 @@ export const AccountsTab = () => {
 
   const linked = accountsData?.linked || [];
 
-  // Filter accounts based on filter chip
   const filteredAccounts = linked.filter(acc => {
-    const isLiability = acc.type === 'credit' || (Number(acc.balance) < 0);
+    const isLiability = acc.type === 'credit' || Number(acc.balance) < 0 || (acc.type || '').toLowerCase().includes('loan') || (acc.type || '').toLowerCase().includes('mortgage') || (acc.type || '').toLowerCase().includes('auto');
     const isLinked = acc.source === 'plaid' || acc.source === 'linked';
     const isManual = !isLinked;
 
@@ -56,590 +66,574 @@ export const AccountsTab = () => {
     if (filter === 'linked') return isLinked;
     if (filter === 'manual') return isManual;
     if (filter === 'unmapped') return !acc.mapping || Object.keys(acc.mapping).length === 0;
-    return true; // 'all'
+    return true;
   });
 
   const activeLinked = linked.filter(a => !a.isExcluded);
   const totalAssets = activeLinked
-    .filter(a => a.type !== 'credit')
+    .filter(a => !(a.type === 'credit' || Number(a.balance) < 0 || (a.type || '').toLowerCase().includes('loan') || (a.type || '').toLowerCase().includes('mortgage')))
     .reduce((s, a) => s + (Number(a.balance) || 0), 0);
 
   const totalLiab = activeLinked
-    .filter(a => a.type === 'credit')
-    .reduce((s, a) => s + (Number(a.balance) || 0), 0);
+    .filter(a => a.type === 'credit' || Number(a.balance) < 0 || (a.type || '').toLowerCase().includes('loan') || (a.type || '').toLowerCase().includes('mortgage') || (a.type || '').toLowerCase().includes('auto'))
+    .reduce((s, a) => s + Math.abs(Number(a.balance) || 0), 0);
 
   const netWorth = totalAssets - totalLiab;
 
-  // Dynamic Monthly Change calculation from transactions in current month
-  const currentMonthPrefix = new Date().toISOString().slice(0, 7);
-  const monthlyChange = (transactions || [])
-    .filter(t => !t.isExcluded && (t.date ? String(t.date).slice(0, 7) === currentMonthPrefix : false))
-    .reduce((sum, t) => {
-      const amt = Number(t.amount) || 0;
-      const isExp = t.isExpense !== undefined ? t.isExpense : (amt >= 0);
-      return isExp ? sum - amt : sum + Math.abs(amt);
-    }, 0);
-
-  // Dynamic APY & Health Status based on assets
   const effectiveAPY = totalAssets > 0 ? 7.0 : 0.0;
   const debtToAssetRatio = totalAssets > 0 ? ((Math.abs(totalLiab) / totalAssets) * 100).toFixed(1) : '0';
-  const healthStatus = linked.length === 0 ? 'Clean Slate — Ready' : Number(debtToAssetRatio) < 30 ? 'Strong Financial Health' : 'Moderate Leverage';
+  const healthStatus = linked.length === 0 ? 'Clean slate' : Number(debtToAssetRatio) < 30 ? 'Strong financial health' : 'Moderate leverage';
 
-  // 1-Year, 3-Year, 5-Year Net Worth Projection based on monthly savings
-  const projected1Yr = netWorth + monthlySavingsInput * 12 * (1 + effectiveAPY / 100);
-  const projected3Yr = netWorth + monthlySavingsInput * 36 * (1 + effectiveAPY / 100);
-  const projected5Yr = netWorth + monthlySavingsInput * 60 * (1 + effectiveAPY / 100);
+  // Categorize accounts into Bank, Investments, Liabilities
+  const categorizeAccount = (acc) => {
+    const t = (acc.type || '').toLowerCase();
+    const n = (acc.name || '').toLowerCase();
+    if (t.includes('credit') || t.includes('loan') || t.includes('mortgage') || t.includes('auto') || t.includes('debt') || Number(acc.balance) < 0) {
+      return 'liabilities';
+    }
+    if (t.includes('invest') || t.includes('401k') || t.includes('ira') || t.includes('brokerage') || t.includes('retirement') || n.includes('401k') || n.includes('ira') || n.includes('invest') || n.includes('portfolio')) {
+      return 'investments';
+    }
+    return 'bank';
+  };
+
+  const bankAccounts = filteredAccounts.filter(acc => categorizeAccount(acc) === 'bank');
+  const investmentAccounts = filteredAccounts.filter(acc => categorizeAccount(acc) === 'investments');
+  const liabilityAccounts = filteredAccounts.filter(acc => categorizeAccount(acc) === 'liabilities');
 
   const handleSaveAccountEdit = (e) => {
     e.preventDefault();
     if (!editingAccount) return;
+
+    const finalInst = editAccInstitution === 'Other' ? (editAccCustomInst.trim() || 'Other') : editAccInstitution;
+    const finalType = editAccType === 'Other' ? (editAccCustomType.trim() || 'Other') : editAccType;
+
     const updatedLinked = linked.map(a => a.id === editingAccount.id ? {
       ...a,
       name: editAccName || a.name,
-      balance: parseFloat(editAccBalance) || 0
+      institution: finalInst,
+      type: finalType,
+      balance: parseFloat(editAccBalance) || 0,
+      mask: editAccMask || a.mask,
+      color: editAccColor || a.color
     } : a);
+
     setAccountsData(prev => ({ ...prev, linked: updatedLinked }));
     showToast(`Account "${editAccName}" updated successfully`, 'success');
     setEditingAccount(null);
   };
 
-  return (
-    <div className="space-y-6 sm:space-y-8 select-none relative">
-      {/* =========================================================
-         DESKTOP VIEW: Balanced 3-Column Hero Section
-         ========================================================= */}
-      <div className="hidden lg:grid grid-cols-3 gap-6 card p-6 sm:p-8 bg-gradient-to-br from-[var(--surface)] via-[var(--surface)] to-emerald-500/10 border border-emerald-500/25 shadow-xl items-center">
-        {/* Column 1: Net Worth Hero */}
-        <div className="space-y-2 border-r border-[var(--border)] pr-6">
-          <span className="text-[10px] font-black uppercase tracking-widest text-[var(--text-3)]">
-            Total Household Net Worth
-          </span>
-          <div className="text-4xl lg:text-5xl font-black tracking-tight text-[var(--text-1)] font-mono my-1">
-            <AnimatedNumber value={netWorth} />
+  const renderAccountRow = (acc, idx) => {
+    const isLiability = acc.type === 'credit' || Number(acc.balance) < 0 || (acc.type || '').toLowerCase().includes('loan') || (acc.type || '').toLowerCase().includes('mortgage') || (acc.type || '').toLowerCase().includes('auto');
+    const isLinked = acc.source === 'plaid' || acc.source === 'linked';
+    return (
+      <div
+        key={acc.id || idx}
+        className={`p-4 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between text-xs hover:border-[var(--border-strong)] transition-colors ${acc.isExcluded ? 'opacity-50 bg-[var(--surface)]' : ''}`}
+      >
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-[var(--surface-3)] text-[var(--text-1)] font-medium text-xs flex items-center justify-center shrink-0">
+            {acc.name?.[0] || 'A'}
           </div>
-          <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
-            <span>{monthlyChange >= 0 ? '▲ +' : '▼ '}{formatMoney(monthlyChange)} this month</span>
-            <span className="text-[var(--text-4)]">•</span>
-            <span className="text-[var(--text-3)]">{linked.length} accounts</span>
-          </div>
-        </div>
-
-        {/* Column 2: Assets & Liabilities Breakdown with Segmented Bar */}
-        <div className="space-y-3 border-r border-[var(--border)] pr-6 pl-2">
-          <span className="text-[10px] font-black uppercase tracking-widest text-[var(--text-3)]">
-            Asset vs Liability Split
-          </span>
-          <div className="flex justify-between text-xs font-bold">
-            <span className="flex items-center gap-1.5 text-emerald-400">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-              Assets: <strong className="font-mono">{formatMoney(totalAssets)}</strong>
-            </span>
-            <span className="flex items-center gap-1.5 text-rose-400">
-              Liabilities: <strong className="font-mono">{formatMoney(Math.abs(totalLiab))}</strong>
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
-            </span>
-          </div>
-          <div className="h-3 rounded-full overflow-hidden flex bg-[var(--surface-3)] shadow-inner w-full">
-            <div
-              className="h-full bg-emerald-500 transition-all duration-700 shadow-sm"
-              style={{ width: `${Math.max(4, Math.min(96, (totalAssets / (totalAssets + Math.abs(totalLiab) || 1)) * 100))}%` }}
-            />
-            <div
-              className="h-full bg-rose-500 transition-all duration-700 shadow-sm"
-              style={{ width: `${Math.max(4, Math.min(96, (Math.abs(totalLiab) / (totalAssets + Math.abs(totalLiab) || 1)) * 100))}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Column 3: Financial Health & Velocity Context */}
-        <div className="space-y-2 pl-2">
-          <span className="text-[10px] font-black uppercase tracking-widest text-[var(--text-3)]">
-            Health Ratio &amp; Velocity
-          </span>
-          <div className="flex items-center justify-between text-xs font-bold text-[var(--text-1)]">
-            <span>Debt-to-Asset Ratio:</span>
-            <span className="font-mono text-emerald-400">
-              {debtToAssetRatio}%
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-xs font-bold text-[var(--text-1)]">
-            <span>Annual Compounding APY:</span>
-            <span className="font-mono text-purple-400">{effectiveAPY.toFixed(1)}%</span>
-          </div>
-          <p className="text-[10px] text-[var(--text-3)] pt-1">
-            Status: <strong className="text-emerald-400">{healthStatus}</strong>
-          </p>
-        </div>
-      </div>
-
-      {/* =========================================================
-         MOBILE VIEW: Streamlined Single Hero Card
-         ========================================================= */}
-      <div className="block lg:hidden card p-6 relative overflow-hidden bg-gradient-to-br from-[var(--surface)] via-[var(--surface)] to-emerald-500/10 border border-emerald-500/25 space-y-5 shadow-xl">
-        <div className="flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-[var(--text-3)]">
-              Total Household Net Worth
-            </span>
-            <div className="text-3xl font-black tracking-tight text-[var(--text-1)] font-mono my-1.5">
-              <AnimatedNumber value={netWorth} />
+            <div className="flex items-center gap-2">
+              <p className={`font-medium text-[var(--text-1)] text-sm ${acc.isExcluded ? 'line-through' : ''}`}>{acc.name}</p>
+              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[var(--surface-3)] text-[var(--text-2)]">
+                {isLinked ? 'Linked' : 'Manual'}
+              </span>
+              {acc.isExcluded && (
+                <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/20 text-amber-400">
+                  Excluded
+                </span>
+              )}
             </div>
-            <p className="text-xs font-semibold text-[var(--text-3)]">
-              Aggregated across {linked.length} linked accounts &amp; assets
+            <p className="text-[11px] text-[var(--text-3)] mt-0.5">
+              {acc.institution || 'Personal'} • {acc.type || 'Checking'}
             </p>
           </div>
         </div>
 
-        <div className="space-y-2 pt-2 border-t border-[var(--border)]">
-          <div className="flex justify-between text-xs font-bold">
-            <span className="flex items-center gap-1.5 text-emerald-400">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-              Assets: {formatMoney(totalAssets)}
-            </span>
-            <span className="flex items-center gap-1.5 text-rose-400">
-              Liabilities: {formatMoney(Math.abs(totalLiab))}
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
-            </span>
+        <div className="flex items-center gap-4">
+          <div className={`font-mono font-semibold text-sm ${isLiability ? 'text-rose-500' : 'text-[var(--text-1)]'}`}>
+            {formatMoney(acc.balance, 2)}
           </div>
-          <div className="h-3 rounded-full overflow-hidden flex bg-[var(--surface-3)] shadow-inner">
-            <div
-              className="h-full bg-emerald-500 transition-all duration-700"
-              style={{ width: `${Math.max(4, Math.min(96, (totalAssets / (totalAssets + Math.abs(totalLiab) || 1)) * 100))}%` }}
-            />
-            <div
-              className="h-full bg-rose-500 transition-all duration-700"
-              style={{ width: `${Math.max(4, Math.min(96, (Math.abs(totalLiab) / (totalAssets + Math.abs(totalLiab) || 1)) * 100))}%` }}
-            />
-          </div>
-        </div>
-      </div>
 
-      {/* Filters: Horizontally scrollable pill menu on mobile */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="overflow-x-auto flex flex-nowrap gap-2 py-1 scrollbar-none whitespace-nowrap">
-          {[
-            { id: 'all', label: 'All Accounts', icon: Layers },
-            { id: 'assets', label: 'Assets', icon: TrendingUp },
-            { id: 'liabilities', label: 'Liabilities', icon: TrendingDown },
-            { id: 'linked', label: 'Plaid Linked', icon: Link2 },
-            { id: 'manual', label: 'Manual', icon: Pencil },
-            { id: 'unmapped', label: 'Unmapped', icon: AlertCircle }
-          ].map(tab => {
-            const Icon = tab.icon;
-            const isActive = filter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setFilter(tab.id)}
-                className={`px-4 py-2.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer min-h-[44px] shrink-0 ${
-                  isActive
-                    ? 'bg-[#8B5CF6] text-white shadow-md font-bold'
-                    : 'bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Desktop Add Account Button (Hidden on Mobile since FAB is used) */}
-        <button
-          onClick={() => openModal('addAccount')}
-          className="hidden sm:flex btn-primary text-xs px-4 py-2.5 cursor-pointer items-center gap-2 shadow-sm shrink-0"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Add Account</span>
-        </button>
-      </div>
-
-      {/* Account List: Stacked Card List Item on Mobile (with tap-to-edit), Table on Desktop */}
-      <div className="card overflow-visible">
-        <div className="px-6 py-4 border-b border-[var(--border)] flex items-center justify-between bg-[var(--surface-2)]/40">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-3)]">
-            Linked Accounts &amp; Assets ({filteredAccounts.length})
-          </h3>
-        </div>
-
-        {filteredAccounts.length === 0 ? (
-          <EmptyState
-            title="No accounts linked yet"
-            description="Link your bank accounts, investment portfolios, or credit cards using the '+ Add Account' button below."
-            actionLabel="Add Account"
-            onAction={() => openModal('addAccount')}
-          />
-        ) : (
-          <>
-            {/* Mobile View: Stacked Card List Items (Tap to open Edit Bottom Sheet) */}
-            <div className="block lg:hidden divide-y divide-[var(--border)] p-3 space-y-2.5">
-              {filteredAccounts.map(acc => {
-                const isNeg = Number(acc.balance) < 0 || acc.type === 'credit';
-                return (
-                  <div
-                    key={acc.id}
-                    onClick={() => {
-                      setEditingAccount(acc);
-                      setEditAccName(acc.name);
-                      setEditAccBalance(acc.balance);
-                    }}
-                    className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2 shadow-sm cursor-pointer hover:border-emerald-500/50 transition-all active:scale-[0.99]"
-                  >
-                    {/* Top Row: Icon + Account Name + Balance (right-aligned) */}
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs text-white shrink-0 shadow-sm"
-                          style={{ backgroundColor: acc.color || '#8B5CF6' }}
-                        >
-                          {acc.institution?.[0] || 'A'}
-                        </div>
-                        <div className="min-w-0">
-                          <h4 className={`text-sm font-bold text-[var(--text-1)] truncate ${acc.isExcluded ? 'line-through opacity-60' : ''}`}>
-                            {acc.name}
-                          </h4>
-                          <span className="text-[10px] text-emerald-400 font-semibold">Tap to edit details &amp; actions</span>
-                        </div>
-                      </div>
-                      <div className={`font-mono font-black text-sm shrink-0 ${isNeg ? 'text-rose-400' : 'text-emerald-400'}`}>
-                        {formatMoney(acc.balance, 2)}
-                      </div>
-                    </div>
-
-                    {/* Bottom Row: Institution, Type, and Source badge */}
-                    <div className="flex items-center justify-between pt-1 border-t border-[var(--border)] text-[11px] text-[var(--text-3)]">
-                      <div className="flex items-center gap-2 truncate">
-                        <span className="font-semibold text-[var(--text-2)]">{acc.institution || 'Direct Bank'}</span>
-                        <span>•</span>
-                        <span className="uppercase text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--surface-3)] text-[var(--text-3)]">
-                          {acc.type}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="px-2 py-0.5 text-[9px] font-bold rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 uppercase">
-                          {acc.source === 'plaid' ? 'Plaid' : (acc.source || 'Manual')}
-                        </span>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteAccount(acc.id);
-                          }}
-                          className="p-1 rounded text-rose-400 hover:bg-rose-500/10 cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center"
-                          title="Remove Account"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Desktop View: Table */}
-            <div
-              onScroll={() => {
-                setOpenRowMenuId(null);
-                setMenuPos(null);
+          <div className="relative row-menu-container">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                if (openRowMenuId === acc.id) {
+                  setOpenRowMenuId(null);
+                  setMenuPos(null);
+                } else {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setOpenRowMenuId(acc.id);
+                  const menuWidth = 208;
+                  let left = rect.right - menuWidth;
+                  if (left < 12) left = 12;
+                  if (left + menuWidth > window.innerWidth - 12) left = window.innerWidth - menuWidth - 12;
+                  setMenuPos({ top: rect.bottom + 4, left });
+                }
               }}
-              className="hidden lg:block max-h-[600px] overflow-y-auto overflow-x-auto relative"
+              className="p-1.5 rounded hover:bg-[var(--surface-3)] text-[var(--text-3)] hover:text-[var(--text-1)] cursor-pointer"
+              title="Account options"
             >
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border)] text-[var(--text-4)] uppercase tracking-wider text-[10px] font-extrabold">
-                    <th className="py-3.5 px-6 sticky-th">Account Name</th>
-                    <th className="py-3.5 px-6 sticky-th">Institution</th>
-                    <th className="py-3.5 px-6 sticky-th">Type</th>
-                    <th className="py-3.5 px-6 sticky-th">Source</th>
-                    <th className="py-3.5 px-6 text-right sticky-th">Balance</th>
-                    <th className="py-3.5 px-6 text-right sticky-th">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {filteredAccounts.map(acc => {
-                    const isNeg = Number(acc.balance) < 0 || acc.type === 'credit';
-                    const isMenuOpen = openRowMenuId === acc.id;
-                    return (
-                      <tr key={acc.id} className="odd:bg-[var(--surface)] even:bg-[var(--surface-2)]/40 hover:bg-[var(--surface-2)] transition-colors group relative">
-                        <td className="py-4 px-6 font-bold text-[var(--text-1)] flex items-center gap-3">
-                          <div
-                            className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs text-white shrink-0 shadow-sm"
-                            style={{ backgroundColor: acc.color || '#8B5CF6' }}
-                          >
-                            {acc.institution?.[0] || 'A'}
-                          </div>
-                          <div>
-                            <span className={`text-sm ${acc.isExcluded ? 'line-through opacity-60' : ''}`}>{acc.name}</span>
-                            <div className="text-[10px] text-[var(--text-3)] font-normal flex items-center gap-1.5">
-                              <span>Updated live via API</span>
-                              {acc.isExcluded && <span className="text-amber-400 font-bold">· (Excluded)</span>}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-4 px-6 text-[var(--text-2)] font-semibold">{acc.institution || 'Direct Bank'}</td>
-                        <td className="py-4 px-6">
-                          <span className="px-2.5 py-1 rounded-full text-[10px] uppercase font-bold bg-[var(--surface-3)] text-[var(--text-2)] border border-[var(--border)]">
-                            {acc.type}
-                          </span>
-                        </td>
-                        <td className="py-4 px-6">
-                          <span className="px-2.5 py-1 rounded-full text-[10px] uppercase font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
-                            {acc.source || 'Manual'}
-                          </span>
-                        </td>
-                        <td className={`py-4 px-6 text-right font-mono font-black text-sm ${isNeg ? 'text-rose-400' : 'text-emerald-400'}`}>
-                          {formatMoney(acc.balance, 2)}
-                        </td>
-                        <td className="py-4 px-6 text-right relative row-menu-container">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (isMenuOpen) {
-                                setOpenRowMenuId(null);
-                                setMenuPos(null);
-                              } else {
-                                const rect = e.currentTarget.getBoundingClientRect();
-                                setOpenRowMenuId(acc.id);
-                                const menuWidth = 208;
-                                let left = rect.right - menuWidth;
-                                if (left < 12) left = 12;
-                                if (left + menuWidth > window.innerWidth - 12) left = window.innerWidth - menuWidth - 12;
-                                setMenuPos({ top: rect.bottom + 4, left: left });
-                              }
-                            }}
-                            className="p-2 rounded-lg text-[var(--text-3)] hover:text-[var(--text-1)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
-                            title="Account Options"
-                          >
-                            <MoreVertical className="w-4 h-4" />
-                          </button>
+              <MoreVertical className="w-4 h-4" />
+            </button>
 
-                          {isMenuOpen && menuPos && createPortal(
-                            <div
-                              style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 999999 }}
-                              className="w-52 rounded-xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl p-1.5 space-y-1 text-left animate-in fade-in zoom-in-95 duration-150 max-h-60 overflow-y-auto"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                onClick={() => {
-                                  const updatedLinked = linked.map(a => a.id === acc.id ? { ...a, isExcluded: !a.isExcluded } : a);
-                                  setAccountsData(prev => ({ ...prev, linked: updatedLinked }));
-                                  setOpenRowMenuId(null);
-                                  setMenuPos(null);
-                                }}
-                                className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
-                              >
-                                <span>{acc.isExcluded ? '📥 Include in Net Worth' : '📤 Exclude from Net Worth'}</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  deleteAccount(acc.id);
-                                  setOpenRowMenuId(null);
-                                  setMenuPos(null);
-                                }}
-                                className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-3)] hover:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Remove Account</span>
-                              </button>
-                            </div>,
-                            document.getElementById('portal-root') || document.body
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            {openRowMenuId === acc.id && menuPos && createPortal(
+              <div
+                style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 999999 }}
+                className="w-52 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] shadow-2xl p-1.5 space-y-1 text-left animate-in fade-in zoom-in-95 duration-150"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  onClick={() => {
+                    setOpenRowMenuId(null);
+                    setMenuPos(null);
+                    setEditingAccount(acc);
+                    setEditAccName(acc.name || '');
+
+                    const standardInsts = ['Chase', 'Vanguard', 'Fidelity', 'Bank of America', 'Citi', 'Charles Schwab', 'Capital One'];
+                    if (standardInsts.includes(acc.institution)) {
+                      setEditAccInstitution(acc.institution);
+                      setEditAccCustomInst('');
+                    } else {
+                      setEditAccInstitution('Other');
+                      setEditAccCustomInst(acc.institution || '');
+                    }
+
+                    const standardTypes = ['checking', 'savings', 'credit', 'investment', 'retirement', 'loan'];
+                    if (standardTypes.includes(acc.type)) {
+                      setEditAccType(acc.type);
+                      setEditAccCustomType('');
+                    } else {
+                      setEditAccType('Other');
+                      setEditAccCustomType(acc.type || '');
+                    }
+
+                    setEditAccBalance(String(acc.balance ?? ''));
+                    setEditAccMask(acc.mask || '');
+                    setEditAccColor(acc.color || '#8B5CF6');
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-2)] flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-blue-400" />
+                  <span>Edit account details...</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setOpenRowMenuId(null);
+                    setMenuPos(null);
+                    setEditingAccount(acc);
+                    setEditAccName(acc.name || '');
+                    setEditAccInstitution(acc.institution || 'Chase');
+                    setEditAccType(acc.type || 'checking');
+                    setEditAccBalance(String(acc.balance ?? ''));
+                    setEditAccMask(acc.mask || '');
+                    setEditAccColor(acc.color || '#8B5CF6');
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-2)] flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Update balance...</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setOpenRowMenuId(null);
+                    setMenuPos(null);
+                    const updatedLinked = linked.map(a => a.id === acc.id ? { ...a, isExcluded: !a.isExcluded } : a);
+                    setAccountsData(prev => ({ ...prev, linked: updatedLinked }));
+                    showToast(acc.isExcluded ? `Account "${acc.name}" included in net worth` : `Account "${acc.name}" excluded from net worth`, 'info');
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-2)] flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <span>{acc.isExcluded ? '📥 Include in Net Worth' : '📤 Exclude from Net Worth'}</span>
+                </button>
+                <div className="border-t border-[var(--border)] my-1" />
+                <button
+                  onClick={() => {
+                    setOpenRowMenuId(null);
+                    setMenuPos(null);
+                    showConfirmModal({
+                      title: `Delete account "${acc.name}"?`,
+                      message: `Are you sure you want to delete "${acc.name}"? This action cannot be undone.`,
+                      confirmText: 'Delete Account',
+                      isDanger: true,
+                      onConfirm: () => {
+                        deleteAccount(acc.id);
+                        showToast(`Account "${acc.name}" deleted successfully`, 'success');
+                      }
+                    });
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-rose-500 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                  <span>Delete account</span>
+                </button>
+              </div>,
+              document.body
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6 select-none relative">
+      {/* Hero Summary Card with Live MoM Growth */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 card p-6 bg-[var(--surface)] border border-[var(--border)]">
+        <div className="space-y-1 lg:border-r lg:border-[var(--border)] lg:pr-6">
+          <span className="text-xs font-medium text-[var(--text-3)]">
+            Total household net worth
+          </span>
+          <div className="text-3xl lg:text-4xl font-semibold tracking-tight text-[var(--text-1)] font-mono my-1">
+            <AnimatedNumber value={netWorth} />
+          </div>
+          <div className="flex items-center gap-2 text-xs text-[var(--text-2)] flex-wrap">
+            <span className={`font-semibold ${netWorthGrowth.isPositive ? 'text-emerald-500' : 'text-rose-500'}`}>
+              {netWorthGrowth.isPositive ? '+' : '-'}{formatMoney(netWorthGrowth.amount)} ({netWorthGrowth.isPositive ? '+' : ''}{netWorthGrowth.percent}%)
+            </span>
+            <span className="text-[var(--text-2)]">this month</span>
+            <span className="text-[var(--text-3)]">•</span>
+            <span>{linked.length} accounts</span>
+          </div>
+        </div>
+
+        <div className="space-y-2 lg:border-r lg:border-[var(--border)] lg:pr-6 lg:pl-2">
+          <span className="text-xs font-medium text-[var(--text-3)]">
+            Asset vs liability split
+          </span>
+          <div className="flex justify-between text-xs font-medium">
+            <span className="text-emerald-500">Assets: <strong className="font-mono">{formatMoney(totalAssets)}</strong></span>
+            <span className="text-rose-500">Liabilities: <strong className="font-mono">{formatMoney(totalLiab)}</strong></span>
+          </div>
+          <div className="h-2.5 rounded-full overflow-hidden flex bg-[var(--surface-3)] w-full">
+            <div
+              className="h-full bg-emerald-500 transition-all duration-500"
+              style={{ width: `${Math.max(4, Math.min(96, (totalAssets / (totalAssets + totalLiab || 1)) * 100))}%` }}
+            />
+            <div
+              className="h-full bg-rose-500 transition-all duration-500"
+              style={{ width: `${Math.max(4, Math.min(96, (totalLiab / (totalAssets + totalLiab || 1)) * 100))}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="space-y-2 lg:pl-2">
+          <span className="text-xs font-medium text-[var(--text-3)]">
+            Health &amp; metrics
+          </span>
+          <div className="flex items-center justify-between text-xs text-[var(--text-1)]">
+            <span>Debt-to-asset ratio:</span>
+            <span className="font-mono font-medium text-emerald-500">{debtToAssetRatio}%</span>
+          </div>
+          <div className="flex items-center justify-between text-xs text-[var(--text-1)]">
+            <span>Annual compounding APY:</span>
+            <span className="font-mono font-medium">{effectiveAPY.toFixed(1)}%</span>
+          </div>
+          <p className="text-xs text-[var(--text-3)] pt-1">
+            Status: <strong className="text-[var(--text-1)] font-medium">{healthStatus}</strong>
+          </p>
+        </div>
+      </div>
+
+      {/* Filter and Actions Bar */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 card p-4 bg-[var(--surface)] border border-[var(--border)]">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+          {[
+            { id: 'all', label: 'All accounts' },
+            { id: 'assets', label: 'Assets' },
+            { id: 'liabilities', label: 'Liabilities' },
+            { id: 'linked', label: 'Linked' },
+            { id: 'manual', label: 'Manual' }
+          ].map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setFilter(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                filter === tab.id
+                  ? 'bg-[var(--surface-3)] text-[var(--text-1)] border border-[var(--border-strong)]'
+                  : 'text-[var(--text-3)] hover:text-[var(--text-1)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => openModal('addAccount')}
+            className="btn-primary px-4 py-2 text-xs font-medium cursor-pointer flex items-center justify-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add account</span>
+          </button>
+          <button
+            onClick={() => openModal('plaidLink')}
+            className="btn-secondary px-4 py-2 text-xs font-medium cursor-pointer flex items-center justify-center gap-2"
+          >
+            <Link2 className="w-4 h-4" />
+            <span>Link via Plaid</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Categorized Master Sections with Collapsible Accordions (Open by Default) */}
+      <div className="space-y-6">
+        {/* Bank & Cash Section */}
+        {(filter === 'all' || filter === 'assets' || filter === 'linked' || filter === 'manual') && (
+          <div className="card p-6 space-y-4 bg-[var(--surface)] border border-[var(--border)]">
+            <div
+              onClick={() => setBankOpen(!bankOpen)}
+              className="flex items-center justify-between border-b border-[var(--border)] pb-3 cursor-pointer select-none group"
+            >
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                <h3 className="font-semibold text-sm text-[var(--text-1)] group-hover:text-blue-400 transition-colors">
+                  Banks &amp; Cash ({bankAccounts.length})
+                </h3>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-mono font-medium text-[var(--text-1)]">
+                  {formatMoney(bankAccounts.reduce((s, a) => s + (Number(a.balance) || 0), 0))}
+                </span>
+                <span className="text-[var(--text-3)]">
+                  {bankOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </span>
+              </div>
             </div>
-          </>
+
+            {bankOpen && (
+              <div className="space-y-2 animate-in fade-in duration-200">
+                {bankAccounts.length === 0 ? (
+                  <p className="text-xs text-[var(--text-3)] py-4 text-center">No checking, savings, or cash accounts found.</p>
+                ) : (
+                  bankAccounts.map((acc, idx) => renderAccountRow(acc, idx))
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Investments & Retirement Section */}
+        {(filter === 'all' || filter === 'assets' || filter === 'linked' || filter === 'manual') && (
+          <div className="card p-6 space-y-4 bg-[var(--surface)] border border-[var(--border)]">
+            <div
+              onClick={() => setInvestOpen(!investOpen)}
+              className="flex items-center justify-between border-b border-[var(--border)] pb-3 cursor-pointer select-none group"
+            >
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
+                <h3 className="font-semibold text-sm text-[var(--text-1)] group-hover:text-purple-400 transition-colors">
+                  Investments &amp; Retirement ({investmentAccounts.length})
+                </h3>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-mono font-medium text-[var(--text-1)]">
+                  {formatMoney(investmentAccounts.reduce((s, a) => s + (Number(a.balance) || 0), 0))}
+                </span>
+                <span className="text-[var(--text-3)]">
+                  {investOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </span>
+              </div>
+            </div>
+
+            {investOpen && (
+              <div className="space-y-2 animate-in fade-in duration-200">
+                {investmentAccounts.length === 0 ? (
+                  <p className="text-xs text-[var(--text-3)] py-4 text-center">No 401(k), IRA, or investment accounts found.</p>
+                ) : (
+                  investmentAccounts.map((acc, idx) => renderAccountRow(acc, idx))
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Liabilities & Loans Section */}
+        {(filter === 'all' || filter === 'liabilities' || filter === 'linked' || filter === 'manual') && (
+          <div className="card p-6 space-y-4 bg-[var(--surface)] border border-[var(--border)]">
+            <div
+              onClick={() => setLiabOpen(!liabOpen)}
+              className="flex items-center justify-between border-b border-[var(--border)] pb-3 cursor-pointer select-none group"
+            >
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                <h3 className="font-semibold text-sm text-[var(--text-1)] group-hover:text-rose-400 transition-colors">
+                  Liabilities &amp; Loans ({liabilityAccounts.length})
+                </h3>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-mono font-medium text-rose-500">
+                  {formatMoney(liabilityAccounts.reduce((s, a) => s + Math.abs(Number(a.balance) || 0), 0))}
+                </span>
+                <span className="text-[var(--text-3)]">
+                  {liabOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </span>
+              </div>
+            </div>
+
+            {liabOpen && (
+              <div className="space-y-2 animate-in fade-in duration-200">
+                {liabilityAccounts.length === 0 ? (
+                  <p className="text-xs text-[var(--text-3)] py-4 text-center">No credit cards, auto loans, or mortgages found.</p>
+                ) : (
+                  liabilityAccounts.map((acc, idx) => renderAccountRow(acc, idx))
+                )}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
-      {/* Wealth Velocity & Net Worth Simulator */}
-      <div className="card p-6 space-y-5 bg-gradient-to-br from-[var(--surface)] to-indigo-500/10 border-indigo-500/30">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
-              <Zap className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="font-bold text-sm text-[var(--text-1)]">Wealth Velocity &amp; Net Worth Simulator</h3>
-              <p className="text-[10px] text-[var(--text-3)]">Project your future net worth based on monthly compounding savings ({effectiveAPY.toFixed(1)}% APY)</p>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full lg:w-auto">
-            <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2">
-              <span className="text-xs font-bold text-[var(--text-2)]">Monthly Savings:</span>
-              <div className="relative">
-                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-indigo-400">$</span>
-                <input
-                  type="number"
-                  min="0"
-                  placeholder="0"
-                  value={monthlySavingsInput === 0 ? '' : monthlySavingsInput}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setMonthlySavingsInput(val === '' ? 0 : Number(val) || 0);
-                  }}
-                  className="w-32 pl-6 pr-3 py-2 text-xs font-bold font-mono rounded-xl bg-[var(--surface-2)] border border-[var(--border-strong)] text-[var(--text-1)] text-right outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none shadow-sm"
-                />
-              </div>
-              {monthlySavingsInput > 10000 && (
-                <span className="text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20 animate-fadeIn">
-                  ⚡ High velocity (&gt;$10k/mo)
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Full-width slider for easy thumb control */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-3)]">
-            <span>$100/mo</span>
-            <span>$5,000/mo</span>
-            <span>$10,000/mo</span>
-          </div>
-          <input
-            type="range"
-            min="100"
-            max="10000"
-            step="100"
-            value={monthlySavingsInput}
-            onChange={(e) => setMonthlySavingsInput(Number(e.target.value))}
-            className="w-full h-3 bg-[var(--surface-3)] rounded-lg appearance-none cursor-pointer accent-[var(--accent)]"
-          />
-        </div>
-
-        {/* 1/3/5 Year Projections */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-          <div className="card-inner p-4 space-y-1 border border-[var(--border)]">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-4)]">1-Year Horizon</span>
-            <div className="text-lg font-black font-mono text-emerald-400">{formatMoney(projected1Yr)}</div>
-            <p className="text-[10px] text-[var(--text-3)]">+{effectiveAPY.toFixed(1)}% compound projection</p>
-          </div>
-          <div className="card-inner p-4 space-y-1 border border-[var(--border)]">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-4)]">3-Year Horizon</span>
-            <div className="text-lg font-black font-mono text-emerald-400">{formatMoney(projected3Yr)}</div>
-            <p className="text-[10px] text-[var(--text-3)]">+{effectiveAPY.toFixed(1)}% compound projection</p>
-          </div>
-          <div className="card-inner p-4 space-y-1 border border-[var(--border)]">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-4)]">5-Year Horizon</span>
-            <div className="text-lg font-black font-mono text-emerald-400">{formatMoney(projected5Yr)}</div>
-            <p className="text-[10px] text-[var(--text-3)]">+{effectiveAPY.toFixed(1)}% compound projection</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Floating Action Button (FAB) for "+ Add Account" at bottom right on mobile */}
-      <button
-        onClick={() => openModal('addAccount')}
-        className="sm:hidden fixed bottom-24 right-4 z-30 w-14 h-14 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 text-slate-950 flex items-center justify-center text-2xl font-black shadow-2xl shadow-emerald-500/50 cursor-pointer active:scale-95 transition-transform"
-        title="Add Account"
-      >
-        <Plus className="w-7 h-7 stroke-[3]" />
-      </button>
-
-      {/* Mobile Edit Account Bottom Sheet Modal */}
+      {/* Comprehensive Edit Account Modal */}
       {editingAccount && (
-        <div className="lg:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex flex-col justify-end animate-in fade-in duration-200 select-none">
-          <form
-            onSubmit={handleSaveAccountEdit}
-            className="bg-[var(--app-bg-2)] border-t border-[var(--border-strong)] rounded-t-3xl p-6 space-y-5 shadow-2xl animate-in slide-in-from-bottom duration-300"
-            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 1rem) + 2rem)' }}
-          >
+        <div className="fixed inset-0 z-[99999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="card p-6 bg-[var(--surface)] border border-[var(--border)] max-w-md w-full space-y-4 shadow-2xl animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-              <div className="flex items-center gap-3">
-                <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs text-white shrink-0"
-                  style={{ backgroundColor: editingAccount.color || '#8B5CF6' }}
-                >
-                  {editingAccount.institution?.[0] || 'A'}
-                </div>
-                <div>
-                  <h3 className="font-black text-sm text-[var(--text-1)]">Edit Account Details</h3>
-                  <p className="text-[10px] text-[var(--text-3)]">{editingAccount.institution || 'Direct Bank'} • {editingAccount.type}</p>
-                </div>
+              <div>
+                <h3 className="font-semibold text-sm text-[var(--text-1)]">Edit account details</h3>
+                <p className="text-xs text-[var(--text-3)]">Update name, institution, type, balance or color</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setEditingAccount(null)}
-                className="p-2 rounded-full bg-[var(--surface-2)] text-[var(--text-2)] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
+              <button onClick={() => setEditingAccount(null)} className="p-1.5 rounded-lg bg-[var(--surface-2)] text-[var(--text-2)] hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
               </button>
             </div>
-
-            <div className="space-y-4">
+            <form onSubmit={handleSaveAccountEdit} className="space-y-4">
               <div>
-                <label className="text-[10px] font-black uppercase tracking-wider text-[var(--text-3)] block mb-1">
-                  Account Name
-                </label>
+                <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Account name *</label>
                 <input
                   type="text"
                   required
                   value={editAccName}
                   onChange={(e) => setEditAccName(e.target.value)}
-                  className="input-field text-xs py-3 w-full"
+                  className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text-1)] outline-none"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Institution</label>
+                  <select
+                    value={editAccInstitution}
+                    onChange={(e) => setEditAccInstitution(e.target.value)}
+                    className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text-1)] outline-none cursor-pointer"
+                  >
+                    <option value="Chase">Chase</option>
+                    <option value="Vanguard">Vanguard</option>
+                    <option value="Fidelity">Fidelity</option>
+                    <option value="Bank of America">Bank of America</option>
+                    <option value="Citi">Citi</option>
+                    <option value="Charles Schwab">Charles Schwab</option>
+                    <option value="Capital One">Capital One</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Account type</label>
+                  <select
+                    value={editAccType}
+                    onChange={(e) => setEditAccType(e.target.value)}
+                    className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text-1)] outline-none cursor-pointer"
+                  >
+                    <option value="checking">Checking</option>
+                    <option value="savings">Savings / CD</option>
+                    <option value="credit">Credit Card</option>
+                    <option value="investment">Taxable Investment</option>
+                    <option value="retirement">Retirement (401k/IRA)</option>
+                    <option value="loan">Loan / Mortgage / Auto</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              {editAccInstitution === 'Other' && (
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Custom institution name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Local Credit Union"
+                    value={editAccCustomInst}
+                    onChange={(e) => setEditAccCustomInst(e.target.value)}
+                    className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text-1)] outline-none"
+                  />
+                </div>
+              )}
+
+              {editAccType === 'Other' && (
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Custom account type *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Trust Account"
+                    value={editAccCustomType}
+                    onChange={(e) => setEditAccCustomType(e.target.value)}
+                    className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text-1)] outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Current balance ($) *</label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={editAccBalance}
+                    onChange={(e) => setEditAccBalance(e.target.value)}
+                    className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text-1)] outline-none font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Last 4 digits</label>
+                  <input
+                    type="text"
+                    maxLength="4"
+                    value={editAccMask}
+                    onChange={(e) => setEditAccMask(e.target.value)}
+                    className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono outline-none"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="text-[10px] font-black uppercase tracking-wider text-[var(--text-3)] block mb-1">
-                  Account Balance ($)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  required
-                  value={editAccBalance}
-                  onChange={(e) => setEditAccBalance(e.target.value)}
-                  className="input-field text-xs py-3 w-full font-mono font-bold"
-                />
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
-                <div>
-                  <p className="text-xs font-bold text-[var(--text-1)]">Exclude from Net Worth</p>
-                  <p className="text-[10px] text-[var(--text-3)]">Hide this account balance from your totals</p>
+                <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Badge color</label>
+                <div className="flex gap-2">
+                  {['#8B5CF6', '#10B981', '#3B82F6', '#EC4899', '#F59E0B', '#06B6D4'].map(c => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setEditAccColor(c)}
+                      style={{ backgroundColor: c }}
+                      className={`w-7 h-7 rounded-lg transition-transform cursor-pointer ${editAccColor === c ? 'scale-110 ring-2 ring-white' : 'opacity-70 hover:opacity-100'}`}
+                    />
+                  ))}
                 </div>
-                <input
-                  type="checkbox"
-                  checked={Boolean(editingAccount.isExcluded)}
-                  onChange={(e) => {
-                    const isEx = e.target.checked;
-                    setAccountsData(prev => ({
-                      ...prev,
-                      linked: prev.linked.map(a => a.id === editingAccount.id ? { ...a, isExcluded: isEx } : a)
-                    }));
-                    setEditingAccount(prev => ({ ...prev, isExcluded: isEx }));
-                  }}
-                  className="w-5 h-5 accent-emerald-500 cursor-pointer"
-                />
               </div>
-            </div>
 
-            <div className="pt-2 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  deleteAccount(editingAccount.id);
-                  setEditingAccount(null);
-                }}
-                className="btn-secondary text-xs px-4 py-3 text-rose-400 hover:text-rose-300 cursor-pointer"
-              >
-                Remove Account
-              </button>
-              <button
-                type="submit"
-                className="btn-primary text-xs flex-1 py-3 cursor-pointer font-bold flex items-center justify-center gap-2"
-              >
-                <Check className="w-4 h-4 stroke-[3]" />
-                <span>Save Changes</span>
-              </button>
-            </div>
-          </form>
+              <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => setEditingAccount(null)}
+                  className="btn-secondary px-4 py-2 text-xs font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary px-4 py-2 text-xs font-medium cursor-pointer"
+                >
+                  Save changes
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

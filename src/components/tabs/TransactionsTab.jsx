@@ -23,7 +23,8 @@ import {
   ChevronDown,
   Sparkles,
   ShieldCheck,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Pencil
 } from 'lucide-react';
 
 const MONTHS = [
@@ -42,7 +43,30 @@ const MONTHS = [
 ];
 
 export const TransactionsTab = () => {
-  const { transactions, setTransactions, formatMoney, openModal, deleteTransaction, expensesData } = useApp();
+  const { transactions, setTransactions, formatMoney, openModal, deleteTransaction, expensesData, showToast } = useApp();
+
+  // Edit Transaction State
+  const [editingTx, setEditingTx] = useState(null);
+  const [editDesc, setEditDesc] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editCategoryId, setEditCategoryId] = useState('');
+  const [editCardId, setEditCardId] = useState('');
+  const [editDate, setEditDate] = useState('');
+
+  const handleSaveEditTx = (e) => {
+    e.preventDefault();
+    if (!editingTx) return;
+    setTransactions(prev => prev.map(t => t.id === editingTx.id ? {
+      ...t,
+      description: editDesc,
+      amount: parseFloat(editAmount) || 0,
+      categoryId: editCategoryId,
+      cardId: editCardId,
+      date: editDate
+    } : t));
+    setEditingTx(null);
+    showToast('Transaction updated successfully', 'success');
+  };
 
   // Filters State
   const [search, setSearch] = useState('');
@@ -869,6 +893,22 @@ export const TransactionsTab = () => {
                                 onClick={() => {
                                   setOpenRowMenuId(null);
                                   setMenuPos(null);
+                                  setEditingTx(tx);
+                                  setEditDesc(tx.description || '');
+                                  setEditAmount(String(tx.amount || ''));
+                                  setEditCategoryId(tx.categoryId || '');
+                                  setEditCardId(tx.cardId || '');
+                                  setEditDate(tx.date || new Date().toISOString().slice(0, 10));
+                                }}
+                                className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
+                              >
+                                <Pencil className="w-3.5 h-3.5 text-blue-400" />
+                                <span>Edit Transaction...</span>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setOpenRowMenuId(null);
+                                  setMenuPos(null);
                                   setSplitModalTx(tx);
                                 }}
                                 className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
@@ -1018,6 +1058,22 @@ export const TransactionsTab = () => {
                             className="w-52 rounded-xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl p-1.5 space-y-1 text-left animate-in fade-in zoom-in-95 duration-150"
                             onClick={(e) => e.stopPropagation()}
                           >
+                            <button
+                              onClick={() => {
+                                setOpenRowMenuId(null);
+                                setMenuPos(null);
+                                setEditingTx(tx);
+                                setEditDesc(tx.description || '');
+                                setEditAmount(String(tx.amount || ''));
+                                setEditCategoryId(tx.categoryId || '');
+                                setEditCardId(tx.cardId || '');
+                                setEditDate(tx.date || new Date().toISOString().slice(0, 10));
+                              }}
+                              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
+                            >
+                              <Pencil className="w-3.5 h-3.5 text-blue-400" />
+                              <span>Edit Transaction...</span>
+                            </button>
                             <button
                               onClick={() => {
                                 setOpenRowMenuId(null);
@@ -1284,6 +1340,101 @@ export const TransactionsTab = () => {
                 Save Changes
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Transaction Modal */}
+      {editingTx && (
+        <div className="fixed inset-0 z-[99999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="card p-6 bg-[var(--surface)] border border-[var(--border)] max-w-md w-full space-y-4 shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <div>
+                <h3 className="font-bold text-sm text-[var(--text-1)]">Edit transaction</h3>
+                <p className="text-xs text-[var(--text-3)]">Update merchant, amount, category or date</p>
+              </div>
+              <button onClick={() => setEditingTx(null)} className="p-1.5 rounded-lg bg-[var(--surface-2)] text-[var(--text-2)] hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditTx} className="space-y-4">
+              <div>
+                <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Description / Merchant</label>
+                <input
+                  type="text"
+                  required
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  className="input-field text-xs w-full"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Amount ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                    className="input-field text-xs font-mono font-bold w-full"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="input-field text-xs font-mono w-full"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Category</label>
+                  <select
+                    value={editCategoryId}
+                    onChange={(e) => setEditCategoryId(e.target.value)}
+                    className="input-field text-xs cursor-pointer w-full"
+                  >
+                    <option value="">Select category...</option>
+                    {categories.map(c => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Card / Account</label>
+                  <select
+                    value={editCardId}
+                    onChange={(e) => setEditCardId(e.target.value)}
+                    className="input-field text-xs cursor-pointer w-full"
+                  >
+                    <option value="">💵 Cash / Wallet (No card)</option>
+                    {cards.map(card => (
+                      <option key={card.id} value={card.id}>{card.name} (•{card.masked})</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => setEditingTx(null)}
+                  className="btn-secondary px-4 py-2 text-xs font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary px-4 py-2 text-xs font-medium cursor-pointer"
+                >
+                  Save changes
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
