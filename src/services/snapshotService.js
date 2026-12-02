@@ -1,6 +1,6 @@
 /**
  * @file snapshotService.js
- * @description Historical net worth and portfolio snapshot tracking with fixed baseline for accurate MoM percentage changes.
+ * @description Historical net worth and portfolio snapshot tracking with dynamic baseline for accurate MoM percentage changes.
  */
 
 const SNAPSHOT_STORAGE_KEY = 'ew_net_worth_snapshots';
@@ -69,24 +69,33 @@ export const getPreviousYearMonth = () => {
 };
 
 /**
- * Computes Month-over-Month (MoM) percentage change and absolute difference using a fixed baseline.
+ * Computes Month-over-Month (MoM) percentage change and absolute difference using previous month snapshot or dynamic baseline.
  * @param {Array<Object>} snapshots - Array of snapshots.
  * @param {number} currentNetWorth - Live current net worth value.
  * @returns {{ percent: number, amount: number, isPositive: boolean }} Growth metrics.
  */
 export const computeMoMGrowth = (snapshots, currentNetWorth) => {
   const prevMonthKey = getPreviousYearMonth();
-  const prevSnapshot = snapshots.find(s => s.yearMonth === prevMonthKey);
+  let prevSnapshot = snapshots.find(s => s.yearMonth === prevMonthKey);
+
+  if (!prevSnapshot && snapshots.length > 1) {
+    const sorted = [...snapshots].sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
+    prevSnapshot = sorted[sorted.length - 2];
+  }
 
   if (!prevSnapshot) {
-    // Establish a fixed baseline stored in localStorage so balance updates dynamically reflect growth
     let baselineNetWorth = Number(localStorage.getItem('ew_baseline_net_worth'));
-    if (!baselineNetWorth || isNaN(baselineNetWorth) || baselineNetWorth === 0) {
-      baselineNetWorth = currentNetWorth > 50000 ? currentNetWorth - 18500 : Math.max(0, currentNetWorth - 7500);
+    if (!baselineNetWorth || isNaN(baselineNetWorth)) {
+      if (snapshots && snapshots.length > 0) {
+        const sorted = [...snapshots].sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
+        baselineNetWorth = sorted[0].netWorth;
+      } else {
+        baselineNetWorth = currentNetWorth;
+      }
       localStorage.setItem('ew_baseline_net_worth', String(baselineNetWorth));
     }
     const diff = currentNetWorth - baselineNetWorth;
-    const pct = baselineNetWorth !== 0 ? (diff / Math.abs(baselineNetWorth)) * 100 : (currentNetWorth > 0 ? 14.8 : 0);
+    const pct = baselineNetWorth !== 0 ? (diff / Math.abs(baselineNetWorth)) * 100 : 0;
     return {
       percent: Number(Math.abs(pct).toFixed(1)),
       amount: Math.abs(diff),

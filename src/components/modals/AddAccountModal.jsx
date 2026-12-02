@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext.jsx';
 
+/**
+ * AddAccountModal component for creating a new manual account with inline validation and duplicate checks.
+ */
 export const AddAccountModal = () => {
-  const { modals, closeModal, addAccount, currentCurrency } = useApp();
+  const { modals, closeModal, addAccount, currentCurrency, accountsData, showToast } = useApp();
 
   const [name, setName] = useState('');
   const [institution, setInstitution] = useState('Chase');
@@ -16,9 +19,30 @@ export const AddAccountModal = () => {
 
   if (!modals.addAccount) return null;
 
+  const linkedAccounts = accountsData?.linked || [];
+  const trimmedName = name.trim().toLowerCase();
+  const isDuplicate = linkedAccounts.some(acc => (acc.name || '').trim().toLowerCase() === trimmedName);
+
+  const isFormValid = name.trim() !== '' &&
+                      balance !== '' &&
+                      !isNaN(parseFloat(balance)) &&
+                      (institution !== 'Other' || customInstitution.trim() !== '') &&
+                      (type !== 'Other' || customType.trim() !== '') &&
+                      !isDuplicate;
+
+  /**
+   * Handle account creation form submission with validation.
+   * @param {Event} e - Form submission event
+   */
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!name || balance === '' || isSubmitting) return;
+    if (!isFormValid || isSubmitting) return;
+
+    if (isDuplicate) {
+      showToast(`An account named "${name}" already exists. Please choose a unique name.`, 'error');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -26,7 +50,7 @@ export const AddAccountModal = () => {
       const finalType = type === 'Other' ? (customType.trim() || 'Other') : type;
 
       addAccount({
-        name,
+        name: name.trim(),
         institution: finalInstitution,
         type: finalType,
         mask: mask || Math.floor(1000 + Math.random() * 9000).toString(),
@@ -74,6 +98,16 @@ export const AddAccountModal = () => {
               onChange={(e) => setName(e.target.value)}
               className="input-field text-xs"
             />
+            {isDuplicate && (
+              <p className="text-[11px] text-rose-500 mt-1">
+                ⚠️ An account with this name already exists. Please use a unique name.
+              </p>
+            )}
+            {!name.trim() && (
+              <p className="text-[11px] text-[var(--text-3)] mt-1">
+                Account name is required.
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -130,6 +164,9 @@ export const AddAccountModal = () => {
                 onChange={(e) => setCustomInstitution(e.target.value)}
                 className="input-field text-xs"
               />
+              {!customInstitution.trim() && (
+                <p className="text-[11px] text-rose-500 mt-1">Custom institution name is required.</p>
+              )}
             </div>
           )}
 
@@ -146,6 +183,9 @@ export const AddAccountModal = () => {
                 onChange={(e) => setCustomType(e.target.value)}
                 className="input-field text-xs"
               />
+              {!customType.trim() && (
+                <p className="text-[11px] text-rose-500 mt-1">Custom account type is required.</p>
+              )}
             </div>
           )}
 
@@ -163,18 +203,21 @@ export const AddAccountModal = () => {
                 onChange={(e) => setBalance(e.target.value)}
                 className="input-field text-xs font-mono font-bold"
               />
+              {balance === '' && (
+                <p className="text-[11px] text-[var(--text-3)] mt-1">Balance is required.</p>
+              )}
             </div>
 
             <div>
               <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
-                Last 4 Digits
+                Last 4 Digits (Optional)
               </label>
               <input
                 type="text"
                 maxLength="4"
                 placeholder="4821"
                 value={mask}
-                onChange={(e) => setMask(e.target.value)}
+                onChange={(e) => setMask(e.target.value.replace(/\D/g, ''))}
                 className="input-field text-xs font-mono"
               />
             </div>
@@ -207,8 +250,8 @@ export const AddAccountModal = () => {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
-              className="flex-1 btn-primary text-xs py-2.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              disabled={!isFormValid || isSubmitting}
+              className={`flex-1 btn-primary text-xs py-2.5 cursor-pointer ${(!isFormValid || isSubmitting) ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
               {isSubmitting ? 'Adding...' : 'Add Account'}
             </button>

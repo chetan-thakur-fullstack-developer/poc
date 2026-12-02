@@ -9,7 +9,7 @@ import { useAuth } from './AuthContext.jsx';
 import { api } from '../services/api.js';
 import { isSupabaseConfigured, supabase } from '../services/supabase.js';
 import { enqueueMutation } from '../services/offlineQueue.js';
-import { recordMonthlySnapshot, getLocalSnapshots, computeMoMGrowth } from '../services/snapshotService.js';
+import { recordMonthlySnapshot, getLocalSnapshots, computeMoMGrowth, saveLocalSnapshot } from '../services/snapshotService.js';
 
 const AppContext = createContext();
 
@@ -400,8 +400,9 @@ export const AppProvider = ({ children }) => {
           supabase.from('accounts').select('*').eq('user_id', user.id),
           supabase.from('expenses').select('*').eq('user_id', user.id).maybeSingle(),
           supabase.from('transactions').select('*').eq('user_id', user.id).order('date', { ascending: false }),
-          supabase.from('goals').select('*').eq('user_id', user.id)
-        ]).then(([pRes, aRes, eRes, tRes, gRes]) => {
+          supabase.from('goals').select('*').eq('user_id', user.id),
+          supabase.from('net_worth_snapshots').select('*').eq('user_id', user.id).order('year_month', { ascending: true })
+        ]).then(([pRes, aRes, eRes, tRes, gRes, snapRes]) => {
           if (pRes.data && pRes.data.length > 0) {
             setPortfolioData({
               selectedCurrency: currentCurrency,
@@ -483,6 +484,19 @@ export const AppProvider = ({ children }) => {
             })));
           } else {
             setGoals([]);
+          }
+
+          if (snapRes.data && snapRes.data.length > 0) {
+            snapRes.data.forEach(s => {
+              saveLocalSnapshot({
+                yearMonth: s.year_month,
+                netWorth: Number(s.net_worth) || 0,
+                totalAssets: Number(s.total_assets) || 0,
+                totalLiabilities: Number(s.total_liabilities) || 0,
+                liquidCash: Number(s.liquid_cash) || 0,
+                investments: Number(s.investments) || 0
+              });
+            });
           }
         }).catch(err => {
           console.warn('Supabase fetch error for real user:', err);
@@ -1119,32 +1133,115 @@ export const AppProvider = ({ children }) => {
       lastSynced: new Date().toISOString()
     };
 
-    setAccountsData(prev => ({
-      ...prev,
-      linked: [accountWithId, ...(prev.linked || [])]
-    }));
+    setAccountsData(prev => {
+      const updated = {
+        ...prev,
+        linked: [accountWithId, ...(prev.linked || [])]
+      };
+      try {
+        const key = isDemoUser ? 'ew_demo_accounts' : `ew_user_${user?.id || 'real'}_accounts`;
+        localStorage.setItem(key, JSON.stringify(updated));
+        localStorage.setItem('ew_user_real_accounts', JSON.stringify(updated));
+        localStorage.setItem('ew_demo_accounts', JSON.stringify(updated));
+      } catch (_) {}
+      return updated;
+    });
 
     showToast(`Account "${newAccount.name}" added successfully`, 'success');
 
-    if (user?.id && !isDemoUser) {
-      api.saveAccount(accountWithId, user.id, session?.access_token).catch(() => {});
+    const userId = user?.id || (isDemoUser ? '00000000-0000-0000-0000-000000000000' : null);
+    if (userId && isSupabaseConfigured() && supabase) {
+      const payload = {
+        id: accountWithId.id,
+        user_id: userId,
+        name: accountWithId.name,
+        institution: accountWithId.institution || 'Personal',
+        type: accountWithId.type || 'checking',
+        mask: accountWithId.mask || '',
+        balance: Number(accountWithId.balance) || 0,
+        color: accountWithId.color || '#8B5CF6',
+        source: accountWithId.source || 'manual',
+        last_synced: new Date().toISOString()
+      };
+      if (!navigator.onLine) {
+        enqueueMutation({ table: 'accounts', operation: 'upsert', payload });
+      } else {
+        supabase.from('accounts').upsert(payload).catch(err => console.warn('Supabase account add error:', err));
+      }
+    }
+  };
+
+  const updateAccount = async (updatedAccount) => {
+    setAccountsData(prev => {
+      const updatedLinked = (prev.linked || []).map(a => a.id === updatedAccount.id ? { ...a, ...updatedAccount, lastSynced: new Date().toISOString() } : a);
+      const updated = { ...prev, linked: updatedLinked };
+      try {
+        const key = isDemoUser ? 'ew_demo_accounts' : `ew_user_${user?.id || 'real'}_accounts`;
+        localStorage.setItem(key, JSON.stringify(updated));
+        localStorage.setItem('ew_user_real_accounts', JSON.stringify(updated));
+        localStorage.setItem('ew_demo_accounts', JSON.stringify(updated));
+      } catch (_) {}
+      return updated;
+    });
+
+    showToast(`Account "${updatedAccount.name}" updated successfully`, 'success');
+
+    const userId = user?.id || (isDemoUser ? '00000000-0000-0000-0000-000000000000' : null);
+    if (userId && isSupabaseConfigured() && supabase) {
+      const payload = {
+        id: updatedAccount.id,
+        user_id: userId,
+        name: updatedAccount.name,
+        institution: updatedAccount.institution || 'Personal',
+        type: updatedAccount.type || 'checking',
+        mask: updatedAccount.mask || '',
+        balance: Number(updatedAccount.balance) || 0,
+        color: updatedAccount.color || '#8B5CF6',
+        source: updatedAccount.source || 'manual',
+        last_synced: new Date().toISOString()
+      };
+      if (!navigator.onLine) {
+        enqueueMutation({ table: 'accounts', operation: 'upsert', payload });
+      } else {
+        supabase.from('accounts').upsert(payload).catch(err => console.warn('Supabase account update error:', err));
+      }
     }
   };
 
   const deleteAccount = async (id) => {
-    setAccountsData(prev => ({
-      ...prev,
-      linked: (prev.linked || []).filter(a => a.id !== id)
-    }));
-    showToast('Account removed', 'info');
+    setAccountsData(prev => {
+      const updatedLinked = (prev.linked || []).filter(a => a.id !== id);
+      const updated = { ...prev, linked: updatedLinked };
+      try {
+        const key = isDemoUser ? 'ew_demo_accounts' : `ew_user_${user?.id || 'real'}_accounts`;
+        localStorage.setItem(key, JSON.stringify(updated));
+        localStorage.setItem('ew_user_real_accounts', JSON.stringify(updated));
+        localStorage.setItem('ew_demo_accounts', JSON.stringify(updated));
+      } catch (_) {}
+      return updated;
+    });
 
-    if (user?.id && !isDemoUser && isSupabaseConfigured() && supabase) {
+    const userId = user?.id || (isDemoUser ? '00000000-0000-0000-0000-000000000000' : null);
+    if (userId && isSupabaseConfigured() && supabase) {
       if (!navigator.onLine) {
-        enqueueMutation({ table: 'accounts', operation: 'delete', payload: { id, user_id: user.id } });
+        enqueueMutation({ table: 'accounts', operation: 'delete', payload: { id, user_id: userId } });
         showToast('Account removed locally. Deletion queued for offline sync.', 'info');
       } else {
-        supabase.from('accounts').delete().eq('id', id).eq('user_id', user.id).catch(() => {});
+        try {
+          const { error } = await supabase.from('accounts').delete().eq('id', id).eq('user_id', userId);
+          if (error) {
+            console.error('Supabase account delete error:', error);
+            showToast('Account deleted locally, but cloud sync warning: ' + (error.message || JSON.stringify(error)), 'warning');
+          } else {
+            showToast('Account deleted successfully', 'success');
+          }
+        } catch (err) {
+          console.error('Supabase account delete exception:', err);
+          showToast('Account deleted locally.', 'info');
+        }
       }
+    } else {
+      showToast('Account deleted successfully', 'success');
     }
   };
 
@@ -1499,6 +1596,7 @@ export const AppProvider = ({ children }) => {
         setAccountsData,
         linkedAccounts,
         addAccount,
+        updateAccount,
         deleteAccount,
         expensesData,
         setExpensesData,

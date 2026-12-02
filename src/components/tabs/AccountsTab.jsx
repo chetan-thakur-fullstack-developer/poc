@@ -4,14 +4,31 @@ import { useApp } from '../../context/AppContext.jsx';
 import { AnimatedNumber } from '../AnimatedNumber.jsx';
 import { EmptyState, Badge } from '../ui';
 import { Plus, Link2, Layers, TrendingUp, TrendingDown, Pencil, AlertCircle, ShieldCheck, Trash2, MoreVertical, X, Check, DollarSign, ChevronDown, ChevronUp } from 'lucide-react';
+import { supabase, isSupabaseConfigured } from '../../services/supabase.js';
 
 /**
  * AccountsTab component displaying linked and manual accounts categorized by master sections:
  * Banks & Cash, Investments & Retirement, and Liabilities & Loans.
- * Includes collapsible accordions (open by default), comprehensive account editing, and confirmation popup on delete.
+ * Includes collapsible accordions, comprehensive account editing, automatic Supabase sync, and robust local persistence.
  */
 export const AccountsTab = () => {
-  const { accountsData, setAccountsData, transactions, formatMoney, openModal, deleteAccount, syncToCloud, isSyncing, showToast, netWorthGrowth, showConfirmModal } = useApp();
+  const {
+    accountsData,
+    setAccountsData,
+    updateAccount,
+    transactions,
+    formatMoney,
+    openModal,
+    deleteAccount,
+    syncToCloud,
+    isSyncing,
+    showToast,
+    netWorthGrowth,
+    showConfirmModal,
+    user,
+    isDemoUser
+  } = useApp();
+
   const [filter, setFilter] = useState('all');
   const [openRowMenuId, setOpenRowMenuId] = useState(null);
   const [menuPos, setMenuPos] = useState(null);
@@ -32,6 +49,43 @@ export const AccountsTab = () => {
   const [editAccMask, setEditAccMask] = useState('');
   const [editAccColor, setEditAccColor] = useState('#8B5CF6');
 
+  /**
+   * Automatically persist accountsData to localStorage and sync with Supabase on change.
+   * Prevents account loss on refresh and ensures cloud synchronization.
+   */
+  React.useEffect(() => {
+    try {
+      const key = isDemoUser ? 'ew_demo_accounts' : `ew_user_${user?.id || 'real'}_accounts`;
+      localStorage.setItem(key, JSON.stringify(accountsData));
+      localStorage.setItem('ew_user_real_accounts', JSON.stringify(accountsData));
+      localStorage.setItem('ew_demo_accounts', JSON.stringify(accountsData));
+
+      if (user?.id && !isDemoUser && isSupabaseConfigured() && supabase && accountsData?.linked) {
+        accountsData.linked.forEach(acc => {
+          supabase.from('accounts').upsert({
+            id: acc.id,
+            user_id: user.id,
+            name: acc.name,
+            institution: acc.institution || 'Personal',
+            type: acc.type || 'checking',
+            mask: acc.mask || '',
+            balance: Number(acc.balance) || 0,
+            color: acc.color || '#8B5CF6',
+            source: acc.source || 'manual',
+            last_synced: new Date().toISOString()
+          }, { onConflict: 'id' }).catch((err) => {
+            console.warn('Supabase account sync warning:', err);
+          });
+        });
+      }
+    } catch (err) {
+      console.warn('Accounts persistence warning:', err);
+    }
+  }, [accountsData, isDemoUser, user?.id]);
+
+  /**
+   * Handle click outside and scroll events to close floating action menus cleanly.
+   */
   React.useEffect(() => {
     const handleClickOutside = (e) => {
       const target = e.target instanceof Element ? e.target : e.target?.parentElement;
@@ -84,7 +138,11 @@ export const AccountsTab = () => {
   const debtToAssetRatio = totalAssets > 0 ? ((Math.abs(totalLiab) / totalAssets) * 100).toFixed(1) : '0';
   const healthStatus = linked.length === 0 ? 'Clean slate' : Number(debtToAssetRatio) < 30 ? 'Strong financial health' : 'Moderate leverage';
 
-  // Categorize accounts into Bank, Investments, Liabilities
+  /**
+   * Categorize an account into master sections: bank, investments, or liabilities.
+   * @param {Object} acc - The account object
+   * @returns {string} Category key ('liabilities' | 'investments' | 'bank')
+   */
   const categorizeAccount = (acc) => {
     const t = (acc.type || '').toLowerCase();
     const n = (acc.name || '').toLowerCase();
@@ -101,28 +159,59 @@ export const AccountsTab = () => {
   const investmentAccounts = filteredAccounts.filter(acc => categorizeAccount(acc) === 'investments');
   const liabilityAccounts = filteredAccounts.filter(acc => categorizeAccount(acc) === 'liabilities');
 
+  const trimmedEditName = editAccName.trim().toLowerCase();
+  const isEditDuplicate = linked.some(acc => acc.id !== editingAccount?.id && (acc.name || '').trim().toLowerCase() === trimmedEditName);
+
+  const isEditFormValid = editAccName.trim() !== '' &&
+                          editAccBalance !== '' &&
+                          !isNaN(parseFloat(editAccBalance)) &&
+                          (editAccInstitution !== 'Other' || editAccCustomInst.trim() !== '') &&
+                          (editAccType !== 'Other' || editAccCustomType.trim() !== '') &&
+                          !isEditDuplicate;
+
+  /**
+   * Handle saving edited account details and syncing updates.
+   * @param {Event} e - Form submission event
+   */
   const handleSaveAccountEdit = (e) => {
     e.preventDefault();
-    if (!editingAccount) return;
+    if (!editingAccount || !isEditFormValid) return;
+
+    if (isEditDuplicate) {
+      showToast(`An account named "${editAccName}" already exists. Please choose a unique name.`, 'error');
+      return;
+    }
 
     const finalInst = editAccInstitution === 'Other' ? (editAccCustomInst.trim() || 'Other') : editAccInstitution;
     const finalType = editAccType === 'Other' ? (editAccCustomType.trim() || 'Other') : editAccType;
 
-    const updatedLinked = linked.map(a => a.id === editingAccount.id ? {
-      ...a,
-      name: editAccName || a.name,
+    const updatedAccountObj = {
+      ...editingAccount,
+      name: editAccName.trim(),
       institution: finalInst,
       type: finalType,
       balance: parseFloat(editAccBalance) || 0,
-      mask: editAccMask || a.mask,
-      color: editAccColor || a.color
-    } : a);
+      mask: editAccMask || editingAccount.mask,
+      color: editAccColor || editingAccount.color,
+      lastSynced: new Date().toISOString()
+    };
 
-    setAccountsData(prev => ({ ...prev, linked: updatedLinked }));
-    showToast(`Account "${editAccName}" updated successfully`, 'success');
+    if (updateAccount) {
+      updateAccount(updatedAccountObj);
+    } else {
+      const updatedLinked = linked.map(a => a.id === editingAccount.id ? updatedAccountObj : a);
+      setAccountsData(prev => ({ ...prev, linked: updatedLinked }));
+      showToast(`Account "${editAccName}" updated successfully`, 'success');
+    }
     setEditingAccount(null);
   };
 
+  /**
+   * Render an individual account row with status badges, balance, and action menu.
+   * @param {Object} acc - Account object
+   * @param {number} idx - Index number
+   * @returns {JSX.Element} Rendered account row
+   */
   const renderAccountRow = (acc, idx) => {
     const isLiability = acc.type === 'credit' || Number(acc.balance) < 0 || (acc.type || '').toLowerCase().includes('loan') || (acc.type || '').toLowerCase().includes('mortgage') || (acc.type || '').toLowerCase().includes('auto');
     const isLinked = acc.source === 'plaid' || acc.source === 'linked';
@@ -512,6 +601,14 @@ export const AccountsTab = () => {
                   onChange={(e) => setEditAccName(e.target.value)}
                   className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text-1)] outline-none"
                 />
+                {isEditDuplicate && (
+                  <p className="text-[11px] text-rose-500 mt-1">
+                    ⚠️ An account with this name already exists. Please choose a unique name.
+                  </p>
+                )}
+                {!editAccName.trim() && (
+                  <p className="text-[11px] text-[var(--text-3)] mt-1">Account name is required.</p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -596,7 +693,7 @@ export const AccountsTab = () => {
                     type="text"
                     maxLength="4"
                     value={editAccMask}
-                    onChange={(e) => setEditAccMask(e.target.value)}
+                    onChange={(e) => setEditAccMask(e.target.value.replace(/\D/g, ''))}
                     className="w-full p-2.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono outline-none"
                   />
                 </div>
@@ -627,7 +724,8 @@ export const AccountsTab = () => {
                 </button>
                 <button
                   type="submit"
-                  className="btn-primary px-4 py-2 text-xs font-medium cursor-pointer"
+                  disabled={!isEditFormValid}
+                  className={`btn-primary px-4 py-2 text-xs font-medium cursor-pointer ${!isEditFormValid ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
                   Save changes
                 </button>

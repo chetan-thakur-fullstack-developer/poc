@@ -10,6 +10,8 @@
 - Do not update my build and deploy functionality — it works as expected and must remain untouched.
 - Don't hallucinate Alwayz think deeply and provide solution as requested in more better approach for user perspective.
 - Whenever you start any task, **state the model and provider name you are using** for that task at the top of your response aand end off your response.
+- Strictly work on tab which I specified instead of updating other aautomatically 
+- Alwayz add jaavadoc for future refrence what exactly a method is doing 
 
 ---
 
