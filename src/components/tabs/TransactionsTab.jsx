@@ -42,41 +42,34 @@ const MONTHS = [
   { val: '12', label: 'December' },
 ];
 
+/**
+ * TransactionsTab component provides a high-precision, filterable ledger view
+ * with KPI analytics, custom date range filtering, mobile filters, and merchant intelligence.
+ */
 export const TransactionsTab = () => {
-  const { transactions, setTransactions, formatMoney, openModal, deleteTransaction, expensesData, showToast } = useApp();
+  const { transactions, setTransactions, formatMoney, openModal, deleteTransaction, updateTransaction, saveMerchantRule, showConfirmModal, expensesData, linkedAccounts, showToast } = useApp();
 
-  // Edit Transaction State
+  // Edit Transaction Form State
   const [editingTx, setEditingTx] = useState(null);
   const [editDesc, setEditDesc] = useState('');
   const [editAmount, setEditAmount] = useState('');
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editCardId, setEditCardId] = useState('');
   const [editDate, setEditDate] = useState('');
+  const [editIsTaxDeductible, setEditIsTaxDeductible] = useState(false);
+  const [editIsRecurring, setEditIsRecurring] = useState(false);
+  const [editIsExcluded, setEditIsExcluded] = useState(false);
+  const [editMemo, setEditMemo] = useState('');
 
-  const handleSaveEditTx = (e) => {
-    e.preventDefault();
-    if (!editingTx) return;
-    setTransactions(prev => prev.map(t => t.id === editingTx.id ? {
-      ...t,
-      description: editDesc,
-      amount: parseFloat(editAmount) || 0,
-      categoryId: editCategoryId,
-      cardId: editCardId,
-      date: editDate
-    } : t));
-    setEditingTx(null);
-    showToast('Transaction updated successfully', 'success');
-  };
-
-  // Filters State
+  // Filters & Search State
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedCard, setSelectedCard] = useState('all');
-  const [quickFilter, setQuickFilter] = useState('all'); // 'all', 'recurring', 'tax', 'flagged'
+  const [quickFilter, setQuickFilter] = useState('all'); // 'all', 'inbox', 'recurring', 'tax', 'flagged'
   const [kpiFilter, setKpiFilter] = useState('all'); // 'all', 'aboveAverage', 'recurringBurn'
   const [showMobileFilterModal, setShowMobileFilterModal] = useState(false);
 
-  // Date Range Filter State (Default to Current Month)
+  // Date Range Filter State
   const now = new Date();
   const currentYear = String(now.getFullYear());
   const currentMonth = String(now.getMonth() + 1).padStart(2, '0');
@@ -103,6 +96,7 @@ export const TransactionsTab = () => {
       };
     }
   });
+
   const [showDatePopover, setShowDatePopover] = useState(false);
   const [showCardDropdown, setShowCardDropdown] = useState(false);
   const [showCatDropdown, setShowCatDropdown] = useState(false);
@@ -115,10 +109,8 @@ export const TransactionsTab = () => {
   const catDropdownRef = useRef(null);
   const isHoveringDropdown = useRef(false);
 
-  // Bulk Selection State
+  // Bulk Selection & Drawers State
   const [selectedTxIds, setSelectedTxIds] = useState([]);
-
-  // Drawers & Modals State
   const [drawerTx, setDrawerTx] = useState(null);
   const [popoverTxId, setPopoverTxId] = useState(null);
   const [popoverPos, setPopoverPos] = useState(null);
@@ -131,13 +123,34 @@ export const TransactionsTab = () => {
   ]);
 
   const categories = expensesData?.categories || [];
-  const cards = expensesData?.cards || [];
+
+  /**
+   * Unified list of cards and accounts available for transactions.
+   */
+  const cards = useMemo(() => {
+    const linked = linkedAccounts || [];
+    const expenseCards = expensesData?.cards || [];
+    const formattedLinked = linked.map(a => ({
+      id: a.id,
+      name: a.name,
+      masked: a.mask || a.masked || '0000',
+      type: a.type
+    }));
+    const map = new Map();
+    [...formattedLinked, ...expenseCards].forEach(c => {
+      if (c && c.id) map.set(c.id, c);
+    });
+    return Array.from(map.values());
+  }, [linkedAccounts, expensesData?.cards]);
 
   const activeFilterCount = (selectedCategory !== 'all' ? 1 : 0) +
     (selectedCard !== 'all' ? 1 : 0) +
     (dateFilter.mode !== 'all' ? 1 : 0) +
     (quickFilter !== 'all' ? 1 : 0);
 
+  /**
+   * Closes open dropdowns when clicking outside or scrolling.
+   */
   useEffect(() => {
     const handleClickOutside = (e) => {
       const target = e.target instanceof Element ? e.target : e.target?.parentElement;
@@ -160,9 +173,7 @@ export const TransactionsTab = () => {
       }
     };
     const handleScroll = () => {
-      if (isHoveringDropdown.current) {
-        return;
-      }
+      if (isHoveringDropdown.current) return;
       setOpenRowMenuId(null);
       setMenuPos(null);
       setPopoverTxId(null);
@@ -179,7 +190,9 @@ export const TransactionsTab = () => {
     };
   }, [popoverTxId, openRowMenuId]);
 
-  // Filter logic
+  /**
+   * Filtered and sorted transactions stream.
+   */
   const filtered = useMemo(() => {
     return (transactions || []).filter(t => {
       const matchesSearch =
@@ -193,6 +206,7 @@ export const TransactionsTab = () => {
         selectedCard === 'all' || t.cardId === selectedCard;
 
       let matchesQuick = true;
+      if (quickFilter === 'inbox') matchesQuick = (!t.categoryId || t.categoryId === 'uncategorized' || t.categoryId === '' || t.isFlagged);
       if (quickFilter === 'recurring') matchesQuick = t.isRecurring;
       if (quickFilter === 'tax') matchesQuick = t.isTaxDeductible;
       if (quickFilter === 'flagged') matchesQuick = t.isFlagged;
@@ -232,7 +246,119 @@ export const TransactionsTab = () => {
     .filter(t => t.isRecurring)
     .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
-  // Bulk Select Toggle
+  /**
+   * Calculates Ledger Hygiene score.
+   */
+  const ledgerHealthScore = useMemo(() => {
+    const list = transactions || [];
+    if (list.length === 0) return 100;
+    const categorized = list.filter(t => t.categoryId && t.categoryId !== 'uncategorized' && t.categoryId !== '');
+    return Math.round((categorized.length / list.length) * 100);
+  }, [transactions]);
+
+  /**
+   * Analyzes ledger for potential duplicate charges.
+   */
+  const duplicateWarnings = useMemo(() => {
+    const list = transactions || [];
+    const duplicates = [];
+    const checkedIds = new Set();
+
+    for (let i = 0; i < list.length; i++) {
+      const t1 = list[i];
+      if (!t1 || checkedIds.has(t1.id)) continue;
+      const desc1 = (t1.description || '').trim().toLowerCase();
+      const amt1 = Number(t1.amount) || 0;
+      const date1 = new Date(t1.date).getTime();
+
+      for (let j = i + 1; j < list.length; j++) {
+        const t2 = list[j];
+        if (!t2 || checkedIds.has(t2.id)) continue;
+        const desc2 = (t2.description || '').trim().toLowerCase();
+        const amt2 = Number(t2.amount) || 0;
+        const date2 = new Date(t2.date).getTime();
+
+        if (desc1 && desc1 === desc2 && amt1 === amt2) {
+          const hoursDiff = Math.abs(date1 - date2) / (1000 * 60 * 60);
+          if (hoursDiff <= 48) {
+            duplicates.push({ t1, t2, hoursDiff });
+            checkedIds.add(t1.id);
+            checkedIds.add(t2.id);
+            break;
+          }
+        }
+      }
+    }
+    return duplicates;
+  }, [transactions]);
+
+  /**
+   * Computes merchant intelligence analytics.
+   */
+  const merchantIntelligence = useMemo(() => {
+    if (!editingTx || !editingTx.description) return { totalSpend: 0, count: 0, avg: 0 };
+    const merchantName = editingTx.description.trim().toLowerCase();
+    const matching = (transactions || []).filter(t => (t.description || '').trim().toLowerCase() === merchantName);
+    const totalSpend = matching.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+    const count = matching.length;
+    const avg = count > 0 ? totalSpend / count : 0;
+    return { totalSpend, count, avg };
+  }, [editingTx, transactions]);
+
+  /**
+   * Opens edit modal.
+   */
+  const openEditModal = (tx) => {
+    setEditingTx(tx);
+    setEditDesc(tx.description || '');
+    setEditAmount(String(tx.amount || ''));
+    setEditCategoryId(tx.categoryId || tx.category_id || '');
+    setEditCardId(tx.cardId || tx.card_id || '');
+    setEditDate(tx.date || new Date().toISOString().slice(0, 10));
+    setEditIsTaxDeductible(!!tx.isTaxDeductible);
+    setEditIsRecurring(!!tx.isRecurring);
+    setEditIsExcluded(!!tx.isExcluded);
+    setEditMemo(tx.memo || '');
+    setDrawerTx(null);
+  };
+
+  /**
+   * Saves edited transaction.
+   */
+  const handleSaveEditTx = (e) => {
+    e.preventDefault();
+    if (!editingTx) return;
+    const originalCatId = editingTx.categoryId;
+    const updated = {
+      ...editingTx,
+      description: editDesc,
+      amount: parseFloat(editAmount) || 0,
+      categoryId: editCategoryId,
+      cardId: editCardId,
+      card_id: editCardId,
+      date: editDate,
+      isTaxDeductible: editIsTaxDeductible,
+      isRecurring: editIsRecurring,
+      isExcluded: editIsExcluded,
+      memo: editMemo
+    };
+    updateTransaction(updated);
+
+    if (editCategoryId && editCategoryId !== originalCatId && editDesc) {
+      const catObj = categories.find(c => c.id === editCategoryId);
+      const catLabel = catObj ? catObj.label : 'this category';
+      if (confirm(`Always categorize "${editDesc}" as "${catLabel}"?`)) {
+        saveMerchantRule(editDesc, editCategoryId);
+        showToast(`Auto-categorization rule saved for "${editDesc}"`, 'success');
+      }
+    }
+
+    setEditingTx(null);
+  };
+
+  /**
+   * Toggles select all.
+   */
   const toggleSelectAll = () => {
     if (selectedTxIds.length === filtered.length) {
       setSelectedTxIds([]);
@@ -241,24 +367,42 @@ export const TransactionsTab = () => {
     }
   };
 
+  /**
+   * Toggles single transaction selection.
+   */
   const toggleSelectTx = (id) => {
     setSelectedTxIds(prev =>
       prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
     );
   };
 
+  /**
+   * Deletes selected transactions with confirmation modal.
+   */
   const handleBulkDelete = () => {
-    if (confirm(`Delete ${selectedTxIds.length} selected transactions?`)) {
-      selectedTxIds.forEach(id => deleteTransaction(id));
-      setSelectedTxIds([]);
-    }
+    showConfirmModal({
+      title: `Delete ${selectedTxIds.length} Transactions?`,
+      message: `Are you sure you want to delete all ${selectedTxIds.length} selected transactions? This action cannot be undone.`,
+      confirmText: `Delete ${selectedTxIds.length} Transactions`,
+      isDanger: true,
+      onConfirm: () => {
+        selectedTxIds.forEach(id => deleteTransaction(id));
+        setSelectedTxIds([]);
+      }
+    });
   };
 
+  /**
+   * Tags selected transactions as tax deductible.
+   */
   const handleBulkTaxTag = () => {
     setTransactions(prev => prev.map(t => selectedTxIds.includes(t.id) ? { ...t, isTaxDeductible: true } : t));
     setSelectedTxIds([]);
   };
 
+  /**
+   * Exports selected transactions as CSV.
+   */
   const handleBulkExportCSV = () => {
     const csvContent = "data:text/csv;charset=utf-8," +
       ["ID,Date,Description,Amount,Category"].join(",") + "\n" +
@@ -273,90 +417,97 @@ export const TransactionsTab = () => {
   };
 
   return (
-    <div className="space-y-6 pb-32">
-      {/* 1. Interactive KPI Summary Cards (2x2 on mobile, 4-col on desktop) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <div className="space-y-6 pb-32 w-full max-w-full overflow-x-hidden">
+      {/* Duplicate Transaction Warning Banner */}
+      {duplicateWarnings.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3.5 shadow-lg w-full">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+            <AlertCircle className="w-5 h-5" />
+          </div>
+          <div className="space-y-1 flex-1 text-xs min-w-0">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-amber-400 text-sm truncate">Potential Duplicate Charges Detected ({duplicateWarnings.length})</span>
+              <span className="text-[10px] text-[var(--text-3)] font-mono shrink-0">Within 48h Window</span>
+            </div>
+            <p className="text-[var(--text-2)] leading-relaxed break-words">
+              We identified identical charges for <strong className="text-[var(--text-1)]">{duplicateWarnings[0].t1.description}</strong> ({formatMoney(duplicateWarnings[0].t1.amount, 2)}) occurring within {Math.round(duplicateWarnings[0].hoursDiff)} hours of each other. Verify if this was an accidental double-charge.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* KPI Summary Cards Grid */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 w-full">
         {/* Filtered Volume */}
-        <div
-          onClick={() => setKpiFilter('all')}
-          className="card p-3.5 sm:p-4 flex items-center justify-between cursor-pointer hover:border-[var(--border-hover)] transition-all bg-[var(--surface)]"
-        >
-          <div>
+        <div onClick={() => setKpiFilter('all')} className="card p-3.5 sm:p-4 flex items-center justify-between cursor-pointer hover:border-[var(--border-hover)] transition-all bg-[var(--surface)] min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <span className="text-[9px] sm:text-[10px] font-extrabold tracking-wider uppercase text-[var(--text-4)]">Filtered Volume</span>
+              <span className="text-[9px] sm:text-[10px] font-extrabold tracking-wider uppercase text-[var(--text-4)] truncate">Filtered Volume</span>
               <span className="hidden sm:inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400">+4.2%</span>
             </div>
-            <div className="text-base sm:text-xl font-black font-mono text-[var(--text-1)] mt-1">{formatMoney(totalFilteredVolume, 2)}</div>
+            <div className="text-sm sm:text-xl font-black font-mono text-[var(--text-1)] mt-1 truncate">{formatMoney(totalFilteredVolume, 2)}</div>
           </div>
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold shrink-0">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold shrink-0 ml-2">
             <Receipt className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
         </div>
 
-        {/* Total Entries */}
-        <div
-          onClick={() => setKpiFilter('all')}
-          className="card p-3.5 sm:p-4 flex items-center justify-between cursor-pointer hover:border-[var(--border-hover)] transition-all bg-[var(--surface)]"
-        >
-          <div>
+        {/* Ledger Hygiene Score */}
+        <div onClick={() => setKpiFilter('all')} className="card p-3.5 sm:p-4 flex items-center justify-between cursor-pointer hover:border-[var(--border-hover)] transition-all bg-[var(--surface)] min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <span className="text-[9px] sm:text-[10px] font-extrabold tracking-wider uppercase text-[var(--text-4)]">Total Entries</span>
-              <span className="hidden sm:inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400">Active</span>
+              <span className="text-[9px] sm:text-[10px] font-extrabold tracking-wider uppercase text-[var(--text-4)] truncate">Ledger Hygiene</span>
+              <span className={`hidden sm:inline-block text-[9px] font-bold px-1.5 py-0.5 rounded ${ledgerHealthScore >= 80 ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}`}>
+                {ledgerHealthScore >= 80 ? 'Healthy' : 'Needs Review'}
+              </span>
             </div>
-            <div className="text-base sm:text-xl font-black font-mono text-[var(--text-1)] mt-1">{filtered.length}</div>
+            <div className="text-sm sm:text-xl font-black font-mono text-[var(--text-1)] mt-1 truncate">{ledgerHealthScore}% Clean</div>
           </div>
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center font-bold shrink-0">
-            <Filter className="w-4 h-4 sm:w-5 sm:h-5" />
+          <div className="relative w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center shrink-0 ml-2">
+            <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+              <path className="text-[var(--border)]" strokeWidth="4" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+              <path className={ledgerHealthScore >= 80 ? 'text-emerald-400' : 'text-amber-400'} strokeDasharray={`${ledgerHealthScore}, 100`} strokeWidth="4" strokeLinecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+            </svg>
+            <div className="absolute inset-0 flex items-center justify-center text-[9px] font-black font-mono text-[var(--text-1)]">{ledgerHealthScore}%</div>
           </div>
         </div>
 
         {/* Average Ticket */}
-        <div
-          onClick={() => setKpiFilter(kpiFilter === 'aboveAverage' ? 'all' : 'aboveAverage')}
-          className={`card p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all ${kpiFilter === 'aboveAverage' ? 'border-indigo-500 bg-indigo-500/10' : 'hover:border-[var(--border-hover)] bg-[var(--surface)]'}`}
-        >
-          <div>
+        <div onClick={() => setKpiFilter(kpiFilter === 'aboveAverage' ? 'all' : 'aboveAverage')} className={`card p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all min-w-0 ${kpiFilter === 'aboveAverage' ? 'border-indigo-500 bg-indigo-500/10' : 'hover:border-[var(--border-hover)] bg-[var(--surface)]'}`}>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <span className="text-[9px] sm:text-[10px] font-extrabold tracking-wider uppercase text-[var(--text-4)]">Average Ticket</span>
+              <span className="text-[9px] sm:text-[10px] font-extrabold tracking-wider uppercase text-[var(--text-4)] truncate">Average Ticket</span>
               <span className="hidden sm:inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400">&gt; Avg</span>
             </div>
-            <div className="text-base sm:text-xl font-black font-mono text-[var(--text-1)] mt-1">{formatMoney(avgTicket, 2)}</div>
+            <div className="text-sm sm:text-xl font-black font-mono text-[var(--text-1)] mt-1 truncate">{formatMoney(avgTicket, 2)}</div>
           </div>
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center font-bold shrink-0">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center font-bold shrink-0 ml-2">
             <ArrowUpDown className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
         </div>
 
         {/* Recurring Burn */}
-        <div
-          onClick={() => setKpiFilter(kpiFilter === 'recurringBurn' ? 'all' : 'recurringBurn')}
-          className={`card p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all ${kpiFilter === 'recurringBurn' ? 'border-amber-500 bg-amber-500/10' : 'hover:border-[var(--border-hover)] bg-[var(--surface)]'}`}
-        >
-          <div>
+        <div onClick={() => setKpiFilter(kpiFilter === 'recurringBurn' ? 'all' : 'recurringBurn')} className={`card p-3.5 sm:p-4 flex items-center justify-between cursor-pointer transition-all min-w-0 ${kpiFilter === 'recurringBurn' ? 'border-amber-500 bg-amber-500/10' : 'hover:border-[var(--border-hover)] bg-[var(--surface)]'}`}>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <span className="text-[9px] sm:text-[10px] font-extrabold tracking-wider uppercase text-[var(--text-4)]">Recurring Burn</span>
+              <span className="text-[9px] sm:text-[10px] font-extrabold tracking-wider uppercase text-[var(--text-4)] truncate">Recurring Burn</span>
               <span className="hidden sm:inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400">SaaS</span>
             </div>
-            <div className="text-base sm:text-xl font-black font-mono text-[var(--text-1)] mt-1">{formatMoney(recurringBurn, 2)}/mo</div>
+            <div className="text-sm sm:text-xl font-black font-mono text-[var(--text-1)] mt-1 truncate">{formatMoney(recurringBurn, 2)}/mo</div>
           </div>
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold shrink-0">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold shrink-0 ml-2">
             <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
         </div>
       </div>
 
-      {/* UNIFIED MASTER CARD: Integrated Filter Bar + Transactions Stream / Table */}
-      <div className="card overflow-visible bg-[var(--surface)] shadow-xl">
-        {/* Top Filter Toolbar Section inside Master Card */}
-        <div className="p-4 sm:p-6 border-b border-[var(--border)] space-y-4 bg-[var(--surface-2)]/40">
+      {/* Unified Master Card: Filter Bar + Transactions Stream */}
+      <div className="card overflow-visible bg-[var(--surface)] shadow-xl w-full max-w-full">
+        <div className="p-4 sm:p-6 border-b border-[var(--border)] space-y-4 bg-[var(--surface-2)]/40 w-full">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <button onClick={toggleSelectAll} className="text-[var(--text-3)] hover:text-[var(--text-1)] cursor-pointer" title="Select All">
-                {selectedTxIds.length > 0 && selectedTxIds.length === filtered.length ? (
-                  <CheckSquare className="w-4 h-4 text-emerald-400" />
-                ) : (
-                  <Square className="w-4 h-4" />
-                )}
+                {selectedTxIds.length > 0 && selectedTxIds.length === filtered.length ? <CheckSquare className="w-4 h-4 text-emerald-400" /> : <Square className="w-4 h-4" />}
               </button>
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-2)]">
                 Ledger Entries ({filtered.length})
@@ -364,248 +515,132 @@ export const TransactionsTab = () => {
             </div>
 
             <div className="flex items-center gap-3 flex-wrap">
-              {/* Bulk Action Bar (if items selected) */}
               {selectedTxIds.length > 0 && (
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs animate-fadeIn">
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs">
                   <span className="font-bold text-emerald-400">{selectedTxIds.length} selected</span>
                   <button onClick={handleBulkTaxTag} className="btn-secondary text-[11px] !py-1 !px-2.5 cursor-pointer">Tag Tax</button>
                   <button onClick={handleBulkExportCSV} className="btn-secondary text-[11px] !py-1 !px-2.5 cursor-pointer">Export CSV</button>
                   <button onClick={handleBulkDelete} className="btn-secondary text-[11px] !py-1 !px-2.5 text-rose-400 hover:text-rose-300 cursor-pointer">Delete</button>
                 </div>
               )}
-
-              {/* Desktop Record Transaction Button */}
-              <button
-                onClick={() => openModal('addTx')}
-                className="hidden sm:flex btn-primary text-xs px-4 py-2.5 cursor-pointer items-center gap-1.5 text-white shadow-sm shrink-0 whitespace-nowrap min-h-[44px]"
-              >
+              <button onClick={() => openModal('addTx')} className="hidden sm:flex btn-primary text-xs px-4 py-2.5 cursor-pointer items-center gap-1.5 text-white shadow-sm">
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>Record Transaction</span>
               </button>
             </div>
           </div>
 
-          {/* Mobile Search + Filter Trigger row */}
-          <div className="flex items-center gap-2 sm:hidden">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-3 w-4 h-4 text-[var(--text-4)] pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Search merchants or amounts..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="input-field text-xs pl-9 py-2.5 w-full"
-              />
+          {/* Mobile Search & Filter Trigger */}
+          <div className="flex items-center gap-2 sm:hidden w-full">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3.5 top-3 w-4 h-4 text-[var(--text-4)] pointer-events-none z-10" />
+              <input type="text" placeholder="Search merchants..." value={search} onChange={(e) => setSearch(e.target.value)} className="input-field text-xs py-2.5 w-full" style={{ paddingLeft: '2.75rem' }} />
             </div>
-            <button
-              onClick={() => setShowMobileFilterModal(true)}
-              className="relative px-4 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-1)] font-bold flex items-center gap-2 shrink-0 cursor-pointer hover:border-emerald-500/50 transition-colors"
-            >
+            <button onClick={() => setShowMobileFilterModal(true)} className="relative px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-1)] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer">
               <Filter className="w-4 h-4 text-emerald-400" />
               <span>Filters</span>
               {activeFilterCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center shadow-md">
-                  {activeFilterCount}
-                </span>
+                <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center">{activeFilterCount}</span>
               )}
             </button>
           </div>
 
           {/* Desktop Filter Row */}
           <div className="hidden sm:grid sm:grid-cols-3 lg:grid-cols-4 gap-3 pt-1">
-            {/* Search Input */}
             <div className="relative w-full">
-              <Search className="absolute left-3 top-3 w-4 h-4 text-[var(--text-4)] pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Search merchants or amounts..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="input-field text-xs pl-9 py-2.5"
-              />
+              <Search className="absolute left-3.5 top-3 w-4 h-4 text-[var(--text-4)] pointer-events-none z-10" />
+              <input type="text" placeholder="Search merchants or amounts..." value={search} onChange={(e) => setSearch(e.target.value)} className="input-field text-xs py-2.5 w-full" style={{ paddingLeft: '2.75rem' }} />
             </div>
 
-            {/* Date Range & Calendar Popover */}
+            {/* Custom Date Range Popover (Desktop) */}
             <div className="relative" ref={datePopoverRef}>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowDatePopover(!showDatePopover);
-                  setShowCardDropdown(false);
-                  setShowCatDropdown(false);
-                }}
-                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-1)] font-semibold cursor-pointer hover:border-[var(--border-hover)]"
-              >
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{dateFilter.label}</span>
+              <button onClick={(e) => { e.stopPropagation(); setShowDatePopover(!showDatePopover); setShowCardDropdown(false); setShowCatDropdown(false); }} className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-1)] font-semibold cursor-pointer">
+                <div className="flex items-center gap-2 truncate">
+                  <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">{dateFilter.label}</span>
                 </div>
-                <ChevronDown className="w-3 h-3 opacity-60" />
+                <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
               </button>
-
               {showDatePopover && (
-                <div
-                  onMouseEnter={() => { isHoveringDropdown.current = true; }}
-                  onMouseLeave={() => { isHoveringDropdown.current = false; }}
-                  className="absolute left-0 mt-2 w-72 rounded-2xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-150 dropdown-menu-portal"
-                >
-                  <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
-                    <span className="text-xs font-bold text-[var(--text-1)]">Date Filter</span>
-                    <button
-                      onClick={() => { setDateFilter({ mode: 'all', year: '2026', month: '11', startDate: '', endDate: '', label: 'All Time' }); setShowDatePopover(false); }}
-                      className="text-[10px] font-bold text-emerald-400 hover:underline cursor-pointer"
-                    >
-                      Reset
-                    </button>
+                <div onMouseEnter={() => { isHoveringDropdown.current = true; }} onMouseLeave={() => { isHoveringDropdown.current = false; }} className="absolute left-0 mt-2 w-80 rounded-2xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl z-50 p-4 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-emerald-400" />
+                      <span className="text-xs font-black text-[var(--text-1)] uppercase tracking-wider">Custom Date Range</span>
+                    </div>
+                    <button onClick={() => { setDateFilter({ mode: 'all', year: currentYear, month: currentMonth, startDate: '', endDate: '', label: 'All Time' }); setShowDatePopover(false); }} className="text-[10px] font-bold text-emerald-400 hover:underline cursor-pointer">Reset</button>
                   </div>
 
+                  {/* Quick Presets */}
                   <div className="space-y-1.5">
-                    <button
-                      onClick={() => {
-                        setDateFilter({ mode: 'all', year: '2026', month: '11', startDate: '', endDate: '', label: 'All Time' });
-                        setShowDatePopover(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
-                        dateFilter.mode === 'all' ? 'bg-[#8B5CF6] text-white shadow-sm' : 'bg-[var(--surface-2)] text-[var(--text-2)] hover:text-white'
-                      }`}
-                    >
-                      <span>All Time</span>
-                      {dateFilter.mode === 'all' && <Check className="w-3.5 h-3.5 text-white" />}
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        const now = new Date();
-                        const yr = String(now.getFullYear());
-                        const mo = String(now.getMonth() + 1).padStart(2, '0');
-                        setDateFilter({ mode: 'month', year: yr, month: mo, startDate: '', endDate: '', label: 'Current Month' });
-                        setShowDatePopover(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
-                        dateFilter.mode === 'month' ? 'bg-[#8B5CF6] text-white shadow-sm' : 'bg-[var(--surface-2)] text-[var(--text-2)] hover:text-white'
-                      }`}
-                    >
-                      <span>Current Month</span>
-                      {dateFilter.mode === 'month' && <Check className="w-3.5 h-3.5 text-white" />}
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        const now = new Date();
-                        const yr = String(now.getFullYear());
-                        const mo = String(now.getMonth() + 1).padStart(2, '0');
-                        setDateFilter({ mode: 'year', year: yr, month: mo, startDate: '', endDate: '', label: 'Current Year' });
-                        setShowDatePopover(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
-                        dateFilter.mode === 'year' ? 'bg-[#8B5CF6] text-white shadow-sm' : 'bg-[var(--surface-2)] text-[var(--text-2)] hover:text-white'
-                      }`}
-                    >
-                      <span>Current Year</span>
-                      {dateFilter.mode === 'year' && <Check className="w-3.5 h-3.5 text-white" />}
-                    </button>
+                    <span className="text-[9px] font-black uppercase tracking-wider text-[var(--text-4)]">Presets</span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { label: 'All Time', mode: 'all', year: currentYear, month: currentMonth },
+                        { label: 'Current Month', mode: 'month', year: currentYear, month: currentMonth },
+                        { label: 'Current Year', mode: 'year', year: currentYear, month: currentMonth }
+                      ].map(preset => (
+                        <button
+                          key={preset.label}
+                          onClick={() => {
+                            setDateFilter({ mode: preset.mode, year: preset.year, month: preset.month, startDate: '', endDate: '', label: preset.label });
+                            setShowDatePopover(false);
+                          }}
+                          className={`px-2.5 py-2 rounded-xl text-[11px] font-bold text-center cursor-pointer transition-colors ${dateFilter.label === preset.label ? 'bg-[#8B5CF6] text-white shadow-sm' : 'bg-[var(--surface-2)] text-[var(--text-2)] hover:text-white'}`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
-                  {/* Custom Date Range Picker */}
+                  {/* Custom Date Range Inputs */}
                   <div className="space-y-2 pt-2 border-t border-[var(--border)]">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-3)]">Custom Range</span>
+                    <span className="text-[9px] font-black uppercase tracking-wider text-[var(--text-4)]">Custom Range Filter</span>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="text-[9px] text-[var(--text-4)] block mb-1">Start Date</label>
-                        <input
-                          type="date"
-                          value={dateFilter.startDate}
-                          onChange={(e) => setDateFilter(prev => ({ ...prev, startDate: e.target.value }))}
-                          className="input-field text-[11px] py-1.5"
-                        />
+                        <input type="date" value={dateFilter.startDate} onChange={(e) => setDateFilter(prev => ({ ...prev, startDate: e.target.value }))} className="input-field text-[11px] py-1.5 font-mono" />
                       </div>
                       <div>
                         <label className="text-[9px] text-[var(--text-4)] block mb-1">End Date</label>
-                        <input
-                          type="date"
-                          value={dateFilter.endDate}
-                          onChange={(e) => setDateFilter(prev => ({ ...prev, endDate: e.target.value }))}
-                          className="input-field text-[11px] py-1.5"
-                        />
+                        <input type="date" value={dateFilter.endDate} onChange={(e) => setDateFilter(prev => ({ ...prev, endDate: e.target.value }))} className="input-field text-[11px] py-1.5 font-mono" />
                       </div>
                     </div>
-                    <button
-                      onClick={() => {
-                        if (dateFilter.startDate || dateFilter.endDate) {
-                          setDateFilter(prev => ({
-                            ...prev,
-                            mode: 'custom',
-                            label: `${prev.startDate || 'Start'} to ${prev.endDate || 'Now'}`
-                          }));
-                        }
-                        setShowDatePopover(false);
-                      }}
-                      className="w-full mt-1 py-2 rounded-xl text-xs font-bold bg-[#8B5CF6] hover:bg-[#7C3AED] text-white shadow-sm cursor-pointer"
-                    >
-                      Apply Custom Range
-                    </button>
+                    <button onClick={() => {
+                      if (dateFilter.startDate || dateFilter.endDate) {
+                        setDateFilter(prev => ({ ...prev, mode: 'custom', label: `${prev.startDate || 'Start'} to ${prev.endDate || 'Now'}` }));
+                      }
+                      setShowDatePopover(false);
+                    }} className="w-full mt-1 py-2.5 rounded-xl text-xs font-bold bg-[#8B5CF6] hover:bg-[#7C3AED] text-white shadow-md cursor-pointer transition-colors">Apply Custom Range</button>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Account / Card Custom Popup Dropdown */}
+            {/* Account / Card Dropdown */}
             <div className="relative" ref={cardDropdownRef}>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowCardDropdown(!showCardDropdown);
-                  setShowCatDropdown(false);
-                  setShowDatePopover(false);
-                }}
-                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-1)] font-semibold cursor-pointer hover:border-[var(--border-hover)]"
-              >
+              <button onClick={(e) => { e.stopPropagation(); setShowCardDropdown(!showCardDropdown); setShowCatDropdown(false); setShowDatePopover(false); }} className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-1)] font-semibold cursor-pointer">
                 <div className="flex items-center gap-2 truncate">
                   <CreditCard className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                   <span className="truncate">{selectedCard === 'all' ? 'All Cards & Accounts' : `${cards.find(c => c.id === selectedCard)?.name || selectedCard}`}</span>
                 </div>
                 <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
               </button>
-
               {showCardDropdown && (
-                <div
-                  onMouseEnter={() => { isHoveringDropdown.current = true; }}
-                  onMouseLeave={() => { isHoveringDropdown.current = false; }}
-                  className="absolute left-0 mt-2 w-64 rounded-2xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl z-50 p-1.5 space-y-1 text-left animate-in fade-in zoom-in-95 duration-150 dropdown-menu-portal"
-                >
+                <div onMouseEnter={() => { isHoveringDropdown.current = true; }} onMouseLeave={() => { isHoveringDropdown.current = false; }} className="absolute left-0 mt-2 w-64 rounded-2xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl z-50 p-1.5 space-y-1 text-left">
                   <div className="p-2 border-b border-[var(--border)]">
-                    <div className="relative">
-                      <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-[var(--text-4)] pointer-events-none" />
-                      <input
-                        type="text"
-                        placeholder="Search cards/accounts..."
-                        value={cardSearchQuery}
-                        onChange={(e) => setCardSearchQuery(e.target.value)}
-                        className="input-field text-xs pl-8 py-1.5 w-full"
-                        onClick={(e) => e.stopPropagation()}
-                      />
-                    </div>
+                    <input type="text" placeholder="Search accounts..." value={cardSearchQuery} onChange={(e) => setCardSearchQuery(e.target.value)} className="input-field text-xs pl-3 py-1.5 w-full" onClick={(e) => e.stopPropagation()} />
                   </div>
                   <div className="max-h-56 overflow-y-auto space-y-0.5 py-1">
-                    <button
-                      onClick={() => { setSelectedCard('all'); setShowCardDropdown(false); }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
-                        selectedCard === 'all' ? 'bg-[#8B5CF6] text-white shadow-sm' : 'text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-white'
-                      }`}
-                    >
+                    <button onClick={() => { setSelectedCard('all'); setShowCardDropdown(false); }} className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer ${selectedCard === 'all' ? 'bg-[#8B5CF6] text-white' : 'text-[var(--text-2)] hover:bg-[var(--surface-2)]'}`}>
                       <span>All Cards &amp; Accounts</span>
-                      {selectedCard === 'all' && <Check className="w-3.5 h-3.5 text-white" />}
+                      {selectedCard === 'all' && <Check className="w-3.5 h-3.5" />}
                     </button>
-                    {cards.filter(c => c.name.toLowerCase().includes(cardSearchQuery.toLowerCase()) || c.masked.includes(cardSearchQuery)).map(c => (
-                      <button
-                        key={c.id}
-                        onClick={() => { setSelectedCard(c.id); setShowCardDropdown(false); }}
-                        className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
-                          selectedCard === c.id ? 'bg-[#8B5CF6] text-white shadow-sm' : 'text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-white'
-                        }`}
-                      >
+                    {cards.filter(c => c.name.toLowerCase().includes(cardSearchQuery.toLowerCase())).map(c => (
+                      <button key={c.id} onClick={() => { setSelectedCard(c.id); setShowCardDropdown(false); }} className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer ${selectedCard === c.id ? 'bg-[#8B5CF6] text-white' : 'text-[var(--text-2)] hover:bg-[var(--surface-2)]'}`}>
                         <span className="truncate">{c.name} (•{c.masked})</span>
-                        {selectedCard === c.id && <Check className="w-3.5 h-3.5 text-white" />}
+                        {selectedCard === c.id && <Check className="w-3.5 h-3.5" />}
                       </button>
                     ))}
                   </div>
@@ -613,63 +648,29 @@ export const TransactionsTab = () => {
               )}
             </div>
 
-            {/* Category Custom Popup Dropdown */}
+            {/* Category Dropdown */}
             <div className="relative" ref={catDropdownRef}>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowCatDropdown(!showCatDropdown);
-                  setShowCardDropdown(false);
-                  setShowDatePopover(false);
-                }}
-                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-1)] font-semibold cursor-pointer hover:border-[var(--border-hover)]"
-              >
+              <button onClick={(e) => { e.stopPropagation(); setShowCatDropdown(!showCatDropdown); setShowCardDropdown(false); setShowDatePopover(false); }} className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-1)] font-semibold cursor-pointer">
                 <div className="flex items-center gap-2 truncate">
                   <Tag className="w-3.5 h-3.5 text-purple-400 shrink-0" />
                   <span className="truncate">{selectedCategory === 'all' ? 'All Categories' : categories.find(c => c.id === selectedCategory)?.label || 'Category'}</span>
                 </div>
                 <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
               </button>
-
               {showCatDropdown && (
-                <div
-                  onMouseEnter={() => { isHoveringDropdown.current = true; }}
-                  onMouseLeave={() => { isHoveringDropdown.current = false; }}
-                  className="absolute left-0 mt-2 w-64 rounded-2xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl z-50 p-1.5 space-y-1 text-left animate-in fade-in zoom-in-95 duration-150 dropdown-menu-portal"
-                >
+                <div onMouseEnter={() => { isHoveringDropdown.current = true; }} onMouseLeave={() => { isHoveringDropdown.current = false; }} className="absolute left-0 mt-2 w-64 rounded-2xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl z-50 p-1.5 space-y-1 text-left">
                   <div className="p-2 border-b border-[var(--border)]">
-                    <div className="relative">
-                      <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-[var(--text-4)] pointer-events-none" />
-                      <input
-                        type="text"
-                        placeholder="Search categories..."
-                        value={catSearchQuery}
-                        onChange={(e) => setCatSearchQuery(e.target.value)}
-                        className="input-field text-xs pl-8 py-1.5 w-full"
-                        onClick={(e) => e.stopPropagation()}
-                      />
-                    </div>
+                    <input type="text" placeholder="Search categories..." value={catSearchQuery} onChange={(e) => setCatSearchQuery(e.target.value)} className="input-field text-xs pl-3 py-1.5 w-full" onClick={(e) => e.stopPropagation()} />
                   </div>
                   <div className="max-h-56 overflow-y-auto space-y-0.5 py-1">
-                    <button
-                      onClick={() => { setSelectedCategory('all'); setShowCatDropdown(false); }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
-                        selectedCategory === 'all' ? 'bg-[#8B5CF6] text-white shadow-sm' : 'text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-white'
-                      }`}
-                    >
+                    <button onClick={() => { setSelectedCategory('all'); setShowCatDropdown(false); }} className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer ${selectedCategory === 'all' ? 'bg-[#8B5CF6] text-white' : 'text-[var(--text-2)] hover:bg-[var(--surface-2)]'}`}>
                       <span>All Categories</span>
-                      {selectedCategory === 'all' && <Check className="w-3.5 h-3.5 text-white" />}
+                      {selectedCategory === 'all' && <Check className="w-3.5 h-3.5" />}
                     </button>
                     {categories.filter(c => c.label.toLowerCase().includes(catSearchQuery.toLowerCase())).map(c => (
-                      <button
-                        key={c.id}
-                        onClick={() => { setSelectedCategory(c.id); setShowCatDropdown(false); }}
-                        className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
-                          selectedCategory === c.id ? 'bg-[#8B5CF6] text-white shadow-sm' : 'text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-white'
-                        }`}
-                      >
+                      <button key={c.id} onClick={() => { setSelectedCategory(c.id); setShowCatDropdown(false); }} className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer ${selectedCategory === c.id ? 'bg-[#8B5CF6] text-white' : 'text-[var(--text-2)] hover:bg-[var(--surface-2)]'}`}>
                         <span className="truncate">{c.label}</span>
-                        {selectedCategory === c.id && <Check className="w-3.5 h-3.5 text-white" />}
+                        {selectedCategory === c.id && <Check className="w-3.5 h-3.5" />}
                       </button>
                     ))}
                   </div>
@@ -678,60 +679,43 @@ export const TransactionsTab = () => {
             </div>
           </div>
 
-          {/* Quick-Toggle Pills: Horizontally scrollable on mobile */}
-          <div className="flex overflow-x-auto whitespace-nowrap gap-2 pt-2 border-t border-[var(--border)] scrollbar-none items-center">
+          {/* Quick-Toggle Pills */}
+          <div className="flex overflow-x-auto whitespace-nowrap gap-2 pt-2 border-t border-[var(--border)] scrollbar-none items-center w-full">
             {[
               { id: 'all', label: 'All Entries' },
+              { id: 'inbox', label: `📥 Inbox (${(transactions || []).filter(t => !t.categoryId || t.categoryId === 'uncategorized' || t.categoryId === '' || t.isFlagged).length} to review)` },
               { id: 'recurring', label: 'Recurring Subscriptions' },
               { id: 'tax', label: 'Tax Deductible' },
               { id: 'flagged', label: 'Flagged / Review' }
             ].map(pill => (
-              <button
-                key={pill.id}
-                onClick={() => setQuickFilter(pill.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
-                  quickFilter === pill.id
-                    ? 'bg-[#8B5CF6] text-white shadow-sm'
-                    : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-3)] hover:text-[var(--text-1)]'
-                }`}
-              >
+              <button key={pill.id} onClick={() => setQuickFilter(pill.id)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${quickFilter === pill.id ? 'bg-[#8B5CF6] text-white shadow-sm' : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-3)] hover:text-[var(--text-1)]'}`}>
                 {pill.label}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Transactions List / Table */}
+        {/* Transactions Stream & Table */}
         {filtered.length === 0 ? (
           <div className="py-20 text-center text-xs text-[var(--text-3)]">
             <Receipt className="w-10 h-10 mx-auto mb-3 text-[var(--text-4)] opacity-60" />
             <p className="font-bold text-[var(--text-1)] text-sm">No transactions recorded</p>
-            <p className="text-xs text-[var(--text-3)] mt-1 max-w-sm mx-auto leading-relaxed">
-              Record your first income, expense, or transfer transaction using the floating "+" button to populate your high-precision financial activity stream.
-            </p>
+            <p className="text-xs text-[var(--text-3)] mt-1 max-w-sm mx-auto leading-relaxed">Record your first transaction using the floating "+" button to populate your activity stream.</p>
           </div>
         ) : (
           <>
-            {/* DESKTOP TABLE VIEW (100% Original Desktop Table) */}
-            <div
-              onScroll={() => {
-                setOpenRowMenuId(null);
-                setMenuPos(null);
-                setPopoverTxId(null);
-                setPopoverPos(null);
-              }}
-              className="hidden sm:block max-h-[600px] overflow-y-auto overflow-x-auto relative"
-            >
+            {/* DESKTOP TABLE VIEW */}
+            <div className="hidden sm:block max-h-[600px] overflow-y-auto overflow-x-auto relative w-full">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--border)] text-[var(--text-4)] uppercase tracking-wider text-[10px] font-extrabold">
-                    <th className="py-3 px-4 w-10 sticky-th"></th>
-                    <th className="py-3 px-4 sticky-th">Date</th>
-                    <th className="py-3 px-4 sticky-th">Merchant / Description</th>
-                    <th className="py-3 px-4 sticky-th">Category</th>
-                    <th className="py-3 px-4 sticky-th">Card / Account</th>
-                    <th className="py-3 px-4 text-right sticky-th">Amount</th>
-                    <th className="py-3 px-4 text-right sticky-th">Actions</th>
+                    <th className="py-3 px-4 w-10"></th>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Merchant / Description</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4">Card / Account</th>
+                    <th className="py-3 px-4 text-right">Amount</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -743,11 +727,7 @@ export const TransactionsTab = () => {
                     const merchantInitial = tx.description?.[0] || 'M';
 
                     return (
-                      <tr
-                        key={tx.id}
-                        className={`hover:bg-[var(--surface-2)]/60 transition-colors group cursor-pointer ${isSelected ? 'bg-emerald-500/10' : ''}`}
-                        onClick={() => setDrawerTx(tx)}
-                      >
+                      <tr key={tx.id} onClick={() => openEditModal(tx)} className={`hover:bg-[var(--surface-2)]/60 transition-colors group cursor-pointer ${isSelected ? 'bg-emerald-500/10' : ''}`}>
                         <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                           <button onClick={() => toggleSelectTx(tx.id)} className="text-[var(--text-3)] hover:text-[var(--text-1)] cursor-pointer">
                             {isSelected ? <CheckSquare className="w-4 h-4 text-emerald-400" /> : <Square className="w-4 h-4" />}
@@ -762,190 +742,78 @@ export const TransactionsTab = () => {
                             <div>
                               <div className="font-bold text-[var(--text-1)] flex items-center gap-2">
                                 <span className={tx.isExcluded ? 'line-through opacity-60' : ''}>{tx.description}</span>
-                                {tx.isTaxDeductible && (
-                                  <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">TAX</span>
-                                )}
-                                {tx.isExcluded && (
-                                  <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-slate-500/20 text-slate-400 border border-slate-500/30">EXCLUDED</span>
-                                )}
+                                {tx.isTaxDeductible && <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-indigo-500/20 text-indigo-400">TAX</span>}
+                                {tx.isExcluded && <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-slate-500/20 text-slate-400">EXCLUDED</span>}
                               </div>
-                              {tx.isRecurring && (
-                                <span className="inline-flex items-center gap-1 text-[9px] text-amber-400 font-bold uppercase mt-0.5">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-                                  Recurring
-                                </span>
-                              )}
+                              {tx.isRecurring && <span className="text-[9px] text-amber-400 font-bold uppercase mt-0.5 block">Recurring</span>}
                             </div>
                           </div>
                         </td>
                         <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
-                          <div className="relative category-popover-container">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (popoverTxId === tx.id) {
-                                  setPopoverTxId(null);
-                                  setPopoverPos(null);
-                                } else {
-                                  const rect = e.currentTarget.getBoundingClientRect();
-                                  setPopoverTxId(tx.id);
-                                  setPopoverPos({ top: rect.bottom + 4, left: rect.left });
-                                }
-                              }}
-                              className="px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer hover:ring-2 hover:ring-[var(--accent)] transition-all"
-                              style={{
-                                backgroundColor: cat ? `${cat.color}18` : 'rgba(148,163,184,0.12)',
-                                color: cat?.color || '#94A3B8',
-                                border: `1px solid ${cat ? `${cat.color}40` : 'rgba(148,163,184,0.3)'}`
-                              }}
-                              title="Click to change category"
-                            >
-                              <span>{cat?.label || 'General'}</span>
-                              <ChevronDown className="w-3 h-3 opacity-90 stroke-[2.5]" />
-                            </button>
-
-                            {popoverTxId === tx.id && popoverPos && createPortal(
-                              <div
-                                style={{ position: 'fixed', top: popoverPos.top, left: popoverPos.left, zIndex: 999999 }}
-                                onMouseEnter={() => { isHoveringDropdown.current = true; }}
-                                onMouseLeave={() => { isHoveringDropdown.current = false; }}
-                                className="w-56 rounded-2xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl p-1.5 space-y-1 animate-in fade-in zoom-in-95 duration-150 dropdown-menu-portal"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <div className="p-2 border-b border-[var(--border)]">
-                                  <div className="relative">
-                                    <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-[var(--text-4)] pointer-events-none" />
-                                    <input
-                                      type="text"
-                                      placeholder="Search categories..."
-                                      value={rowCatSearchQuery}
-                                      onChange={(e) => setRowCatSearchQuery(e.target.value)}
-                                      className="input-field text-xs pl-8 py-1.5 w-full"
-                                      onClick={(e) => e.stopPropagation()}
-                                    />
-                                  </div>
-                                </div>
-                                <div className="max-h-56 overflow-y-auto space-y-0.5 py-1">
-                                  {categories.filter(c => c.label.toLowerCase().includes(rowCatSearchQuery.toLowerCase())).map(c => {
-                                    const isSelected = tx.categoryId === c.id;
-                                    return (
-                                      <button
-                                        key={c.id}
-                                        onClick={() => {
-                                          setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, categoryId: c.id } : t));
-                                          setPopoverTxId(null);
-                                          setPopoverPos(null);
-                                        }}
-                                        className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
-                                          isSelected ? 'bg-[#8B5CF6] text-white shadow-sm' : 'text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-white'
-                                        }`}
-                                      >
-                                        <div className="flex items-center gap-2 truncate">
-                                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                                          <span className="truncate">{c.label}</span>
-                                        </div>
-                                        {isSelected && <Check className="w-3.5 h-3.5 text-white shrink-0" />}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>,
-                              document.getElementById('portal-root') || document.body
-                            )}
-                          </div>
+                          <button onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setPopoverTxId(tx.id);
+                            setPopoverPos({ top: rect.bottom + 4, left: rect.left });
+                          }} className="px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer" style={{ backgroundColor: cat ? `${cat.color}18` : 'rgba(148,163,184,0.12)', color: cat?.color || '#94A3B8', border: `1px solid ${cat ? `${cat.color}40` : 'rgba(148,163,184,0.3)'}` }}>
+                            <span>{cat?.label || 'General'}</span>
+                            <ChevronDown className="w-3 h-3 opacity-90" />
+                          </button>
                         </td>
                         <td className="py-3.5 px-4 text-[var(--text-2)] font-medium">
-                          {card ? `${card.name} (•${card.masked})` : 'Manual Entry'}
+                          {card ? `${card.name} (•${card.masked || card.mask || '0000'})` : 'Manual Entry'}
                         </td>
                         <td className={`py-3.5 px-4 font-mono font-black text-right text-sm ${isExpense ? 'text-rose-400' : 'text-emerald-400'}`}>
                           {isExpense ? `-${formatMoney(Math.abs(tx.amount), 2)}` : `+${formatMoney(Math.abs(tx.amount), 2)}`}
                         </td>
                         <td className="py-3.5 px-4 text-right relative row-menu-container" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (openRowMenuId === tx.id) {
-                                setOpenRowMenuId(null);
-                                setMenuPos(null);
-                              } else {
-                                const rect = e.currentTarget.getBoundingClientRect();
-                                setOpenRowMenuId(tx.id);
-                                const menuWidth = 208;
-                                let left = rect.right - menuWidth;
-                                if (left < 12) left = 12;
-                                if (left + menuWidth > window.innerWidth - 12) left = window.innerWidth - menuWidth - 12;
-                                setMenuPos({ top: rect.bottom + 4, left: left });
-                              }
-                            }}
-                            className="p-2 rounded-lg text-[var(--text-3)] hover:text-[var(--text-1)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
-                            title="Transaction Options"
-                          >
+                          <button onClick={(e) => {
+                            e.stopPropagation();
+                            if (openRowMenuId === tx.id) {
+                              setOpenRowMenuId(null);
+                              setMenuPos(null);
+                            } else {
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setOpenRowMenuId(tx.id);
+                              const menuWidth = 208;
+                              let left = rect.right - menuWidth;
+                              if (left < 12) left = 12;
+                              if (left + menuWidth > window.innerWidth - 12) left = window.innerWidth - menuWidth - 12;
+                              setMenuPos({ top: rect.bottom + 4, left: left });
+                            }
+                          }} className="p-2 rounded-lg text-[var(--text-3)] hover:text-[var(--text-1)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer" title="Transaction Options">
                             <MoreVertical className="w-4 h-4" />
                           </button>
 
                           {openRowMenuId === tx.id && menuPos && createPortal(
-                            <div
-                              style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 999999 }}
-                              className="w-52 rounded-xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl p-1.5 space-y-1 text-left animate-in fade-in zoom-in-95 duration-150 max-h-60 overflow-y-auto"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                onClick={() => {
-                                  setOpenRowMenuId(null);
-                                  setMenuPos(null);
-                                  setEditingTx(tx);
-                                  setEditDesc(tx.description || '');
-                                  setEditAmount(String(tx.amount || ''));
-                                  setEditCategoryId(tx.categoryId || '');
-                                  setEditCardId(tx.cardId || '');
-                                  setEditDate(tx.date || new Date().toISOString().slice(0, 10));
-                                }}
-                                className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
-                              >
+                            <div style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 999999 }} className="w-52 rounded-xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl p-1.5 space-y-1 text-left animate-in fade-in zoom-in-95 duration-150 max-h-60 overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+                              <button onClick={() => { setOpenRowMenuId(null); setMenuPos(null); openEditModal(tx); }} className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer">
                                 <Pencil className="w-3.5 h-3.5 text-blue-400" />
                                 <span>Edit Transaction...</span>
                               </button>
-                              <button
-                                onClick={() => {
-                                  setOpenRowMenuId(null);
-                                  setMenuPos(null);
-                                  setSplitModalTx(tx);
-                                }}
-                                className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
-                              >
+                              <button onClick={() => { setOpenRowMenuId(null); setMenuPos(null); setSplitModalTx(tx); }} className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer">
                                 <Split className="w-3.5 h-3.5 text-indigo-400" />
                                 <span>Split Transaction...</span>
                               </button>
-                              <button
-                                onClick={() => {
-                                  const tagTax = !tx.isTaxDeductible;
-                                  setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, isTaxDeductible: tagTax } : t));
-                                  setOpenRowMenuId(null);
-                                  setMenuPos(null);
-                                }}
-                                className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
-                              >
+                              <button onClick={() => { const tagTax = !tx.isTaxDeductible; updateTransaction({ ...tx, isTaxDeductible: tagTax }); setOpenRowMenuId(null); setMenuPos(null); }} className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer">
                                 <Tag className="w-3.5 h-3.5 text-purple-400" />
                                 <span>{tx.isTaxDeductible ? 'Untag Tax Deductible' : 'Tag Tax Deductible'}</span>
                               </button>
-                              <button
-                                onClick={() => {
-                                  setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, isExcluded: !tx.isExcluded } : t));
-                                  setOpenRowMenuId(null);
-                                  setMenuPos(null);
-                                }}
-                                className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
-                              >
+                              <button onClick={() => { updateTransaction({ ...tx, isExcluded: !tx.isExcluded }); setOpenRowMenuId(null); setMenuPos(null); }} className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer">
                                 <span>{tx.isExcluded ? '📥 Include in Tracking' : '📤 Exclude from Tracking'}</span>
                               </button>
-                              <button
-                                onClick={() => {
-                                  deleteTransaction(tx.id);
-                                  setOpenRowMenuId(null);
-                                  setMenuPos(null);
-                                }}
-                                className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-3)] hover:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer transition-colors"
-                              >
+                              <button onClick={(e) => {
+                                e.stopPropagation();
+                                showConfirmModal({
+                                  title: 'Delete Transaction?',
+                                  message: `Are you sure you want to delete "${tx.description || 'this transaction'}"? This action cannot be undone.`,
+                                  confirmText: 'Delete Transaction',
+                                  isDanger: true,
+                                  onConfirm: () => deleteTransaction(tx.id)
+                                });
+                                setOpenRowMenuId(null);
+                                setMenuPos(null);
+                              }} className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-3)] hover:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer">
                                 <Trash2 className="w-3.5 h-3.5" />
                                 <span>Delete Transaction</span>
                               </button>
@@ -960,8 +828,8 @@ export const TransactionsTab = () => {
               </table>
             </div>
 
-            {/* MOBILE VIEW: Fintech List Items with Actions Menu */}
-            <div className="sm:hidden p-3 space-y-3">
+            {/* MOBILE VIEW: Responsive Fintech Stacked Cards */}
+            <div className="sm:hidden p-3 space-y-3 w-full max-w-full overflow-hidden">
               {filtered.map(tx => {
                 const card = cards.find(c => c.id === tx.cardId);
                 const cat = categories.find(c => c.id === tx.categoryId);
@@ -972,11 +840,11 @@ export const TransactionsTab = () => {
                 return (
                   <div
                     key={tx.id}
-                    onClick={() => setDrawerTx(tx)}
-                    className={`p-3.5 rounded-2xl border transition-all cursor-pointer space-y-2.5 ${isSelected ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-[var(--surface-2)]/60 border-[var(--border)]'}`}
+                    onClick={() => openEditModal(tx)}
+                    className={`p-3.5 rounded-2xl border transition-all cursor-pointer space-y-2.5 w-full max-w-full overflow-hidden ${isSelected ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-[var(--surface-2)]/60 border-[var(--border)]'}`}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-3 w-full min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div onClick={(e) => { e.stopPropagation(); toggleSelectTx(tx.id); }} className="shrink-0 text-[var(--text-3)]">
                           {isSelected ? <CheckSquare className="w-4 h-4 text-emerald-400" /> : <Square className="w-4 h-4" />}
                         </div>
@@ -985,13 +853,11 @@ export const TransactionsTab = () => {
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="font-bold text-xs text-[var(--text-1)] truncate flex items-center gap-1.5">
-                            <span className={tx.isExcluded ? 'line-through opacity-60' : ''}>{tx.description}</span>
-                            {tx.isTaxDeductible && (
-                              <span className="px-1.5 py-0.5 rounded text-[7px] font-bold bg-indigo-500/20 text-indigo-400">TAX</span>
-                            )}
+                            <span className={tx.isExcluded ? 'line-through opacity-60 truncate' : 'truncate'}>{tx.description}</span>
+                            {tx.isTaxDeductible && <span className="px-1.5 py-0.5 rounded text-[7px] font-bold bg-indigo-500/20 text-indigo-400 shrink-0">TAX</span>}
                           </div>
                           <div className="text-[10px] text-[var(--text-3)] truncate mt-0.5">
-                            {tx.date} • {card ? card.name : 'Manual Entry'}
+                            {tx.date} • {card ? card.name : 'Cash'}
                           </div>
                         </div>
                       </div>
@@ -1001,126 +867,36 @@ export const TransactionsTab = () => {
                           {isExpense ? `-${formatMoney(Math.abs(tx.amount), 2)}` : `+${formatMoney(Math.abs(tx.amount), 2)}`}
                         </div>
                         <div className="mt-1">
-                          <span
-                            className="px-2 py-0.5 rounded text-[9px] font-bold inline-block"
-                            style={{
-                              backgroundColor: cat ? `${cat.color}18` : 'rgba(148,163,184,0.12)',
-                              color: cat?.color || '#94A3B8',
-                              border: `1px solid ${cat ? `${cat.color}40` : 'rgba(148,163,184,0.3)'}`
-                            }}
-                          >
+                          <span className="px-2 py-0.5 rounded text-[9px] font-bold inline-block truncate max-w-[110px]" style={{ backgroundColor: cat ? `${cat.color}18` : 'rgba(148,163,184,0.12)', color: cat?.color || '#94A3B8', border: `1px solid ${cat ? `${cat.color}40` : 'rgba(148,163,184,0.3)'}` }}>
                             {cat?.label || 'General'}
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Mobile Footer with Tags and Actions Menu */}
-                    <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-[10px]" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center gap-2">
-                        {tx.isRecurring && (
-                          <span className="inline-flex items-center gap-1 text-amber-400 font-bold uppercase">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-                            Recurring
-                          </span>
-                        )}
-                        {tx.isExcluded && (
-                          <span className="text-slate-400 font-bold">Excluded</span>
-                        )}
+                    <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-[10px] w-full" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center gap-2 min-w-0 truncate">
+                        {tx.isRecurring && <span className="text-amber-400 font-bold uppercase truncate">Recurring</span>}
+                        {tx.isExcluded && <span className="text-slate-400 font-bold truncate">Excluded</span>}
+                        {!tx.isRecurring && !tx.isExcluded && <span className="text-[var(--text-35)] truncate">Standard entry</span>}
                       </div>
-
-                      <div className="relative row-menu-container">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (openRowMenuId === tx.id) {
-                              setOpenRowMenuId(null);
-                              setMenuPos(null);
-                            } else {
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              setOpenRowMenuId(tx.id);
-                              const menuWidth = 208;
-                              let left = rect.right - menuWidth;
-                              if (left < 12) left = 12;
-                              if (left + menuWidth > window.innerWidth - 12) left = window.innerWidth - menuWidth - 12;
-                              setMenuPos({ top: rect.bottom + 4, left: left });
-                            }
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text-1)] hover:text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
-                        >
-                          <MoreVertical className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Actions</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button onClick={() => openEditModal(tx)} className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text-1)] font-bold flex items-center gap-1 cursor-pointer shadow-sm text-[11px]">
+                          <Pencil className="w-3 h-3 text-blue-400" />
+                          <span>Edit</span>
                         </button>
-
-                        {openRowMenuId === tx.id && menuPos && createPortal(
-                          <div
-                            style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 999999 }}
-                            className="w-52 rounded-xl bg-[var(--app-bg-2)] border border-[var(--border-strong)] shadow-2xl p-1.5 space-y-1 text-left animate-in fade-in zoom-in-95 duration-150"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              onClick={() => {
-                                setOpenRowMenuId(null);
-                                setMenuPos(null);
-                                setEditingTx(tx);
-                                setEditDesc(tx.description || '');
-                                setEditAmount(String(tx.amount || ''));
-                                setEditCategoryId(tx.categoryId || '');
-                                setEditCardId(tx.cardId || '');
-                                setEditDate(tx.date || new Date().toISOString().slice(0, 10));
-                              }}
-                              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
-                            >
-                              <Pencil className="w-3.5 h-3.5 text-blue-400" />
-                              <span>Edit Transaction...</span>
-                            </button>
-                            <button
-                              onClick={() => {
-                                setOpenRowMenuId(null);
-                                setMenuPos(null);
-                                setSplitModalTx(tx);
-                              }}
-                              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
-                            >
-                              <Split className="w-3.5 h-3.5 text-indigo-400" />
-                              <span>Split Transaction...</span>
-                            </button>
-                            <button
-                              onClick={() => {
-                                const tagTax = !tx.isTaxDeductible;
-                                setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, isTaxDeductible: tagTax } : t));
-                                setOpenRowMenuId(null);
-                                setMenuPos(null);
-                              }}
-                              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
-                            >
-                              <Tag className="w-3.5 h-3.5 text-purple-400" />
-                              <span>{tx.isTaxDeductible ? 'Untag Tax Deductible' : 'Tag Tax Deductible'}</span>
-                            </button>
-                            <button
-                              onClick={() => {
-                                setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, isExcluded: !tx.isExcluded } : t));
-                                setOpenRowMenuId(null);
-                                setMenuPos(null);
-                              }}
-                              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-2)] hover:text-white hover:bg-[var(--surface-3)] flex items-center gap-2 cursor-pointer transition-colors"
-                            >
-                              <span>{tx.isExcluded ? '📥 Include in Tracking' : '📤 Exclude from Tracking'}</span>
-                            </button>
-                            <button
-                              onClick={() => {
-                                deleteTransaction(tx.id);
-                                setOpenRowMenuId(null);
-                                setMenuPos(null);
-                              }}
-                              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-3)] hover:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Delete Transaction</span>
-                            </button>
-                          </div>,
-                          document.body
-                        )}
+                        <button onClick={(e) => {
+                          e.stopPropagation();
+                          showConfirmModal({
+                            title: 'Delete Transaction?',
+                            message: `Are you sure you want to delete "${tx.description || 'this transaction'}"?`,
+                            confirmText: 'Delete',
+                            isDanger: true,
+                            onConfirm: () => deleteTransaction(tx.id)
+                          });
+                        }} className="p-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-rose-400 hover:text-rose-300 cursor-pointer shadow-sm" title="Delete">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -1131,59 +907,35 @@ export const TransactionsTab = () => {
         )}
       </div>
 
-      {/* Floating Action Button (FAB) for Mobile */}
-      <button
-        onClick={() => openModal('addTx')}
-        className="fixed right-5 bottom-24 z-30 sm:hidden w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xl flex items-center justify-center cursor-pointer transition-transform hover:scale-105 active:scale-95"
-        title="Record Transaction"
-      >
+      {/* Floating Action Button for Mobile */}
+      <button onClick={() => openModal('addTx')} className="fixed right-5 bottom-24 z-30 sm:hidden w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xl flex items-center justify-center cursor-pointer">
         <Plus className="w-6 h-6 stroke-[3]" />
       </button>
 
       {/* Mobile Filter Bottom Sheet Modal */}
       {showMobileFilterModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex flex-col justify-end animate-in fade-in duration-200 select-none sm:hidden">
-          <div
-            className="bg-[var(--app-bg-2)] border-t border-[var(--border-strong)] rounded-t-3xl max-h-[88vh] overflow-y-auto p-5 space-y-5 shadow-2xl animate-in slide-in-from-bottom duration-300"
-            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 2rem) + 4rem)' }}
-          >
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex flex-col justify-end animate-in fade-in duration-200 sm:hidden">
+          <div className="bg-[var(--app-bg-2)] border-t border-[var(--border-strong)] rounded-t-3xl max-h-[88vh] overflow-y-auto p-5 space-y-5 shadow-2xl animate-in slide-in-from-bottom duration-300 w-full" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 2rem) + 4rem)' }}>
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
                 <h3 className="font-black text-sm text-[var(--text-1)]">Filter Transactions</h3>
               </div>
-              <button
-                onClick={() => {
-                  setSelectedCategory('all');
-                  setSelectedCard('all');
-                  setDateFilter({ mode: 'all', year: '2026', month: '09', startDate: '', endDate: '', label: 'All Time' });
-                  setQuickFilter('all');
-                }}
-                className="text-xs font-bold text-emerald-400 hover:underline cursor-pointer"
-              >
-                Reset All
-              </button>
+              <button onClick={() => { setSelectedCategory('all'); setSelectedCard('all'); setDateFilter({ mode: 'all', year: currentYear, month: currentMonth, startDate: '', endDate: '', label: 'All Time' }); setQuickFilter('all'); }} className="text-xs font-bold text-emerald-400 hover:underline cursor-pointer">Reset All</button>
             </div>
 
-            {/* Quick Segmented Tabs */}
+            {/* Quick View / Type */}
             <div className="space-y-2">
               <label className="text-[10px] font-black uppercase tracking-wider text-[var(--text-4)]">View Type</label>
               <div className="flex overflow-x-auto gap-2 pb-1 scrollbar-none">
                 {[
                   { id: 'all', label: 'All Entries' },
+                  { id: 'inbox', label: 'Inbox' },
                   { id: 'recurring', label: 'Recurring' },
                   { id: 'tax', label: 'Tax Deductible' },
                   { id: 'flagged', label: 'Flagged' }
                 ].map(pill => (
-                  <button
-                    key={pill.id}
-                    onClick={() => setQuickFilter(pill.id)}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
-                      quickFilter === pill.id
-                        ? 'bg-[#8B5CF6] text-white shadow-sm'
-                        : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-3)]'
-                    }`}
-                  >
+                  <button key={pill.id} onClick={() => setQuickFilter(pill.id)} className={`px-3 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer ${quickFilter === pill.id ? 'bg-[#8B5CF6] text-white' : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-3)]'}`}>
                     {pill.label}
                   </button>
                 ))}
@@ -1193,11 +945,7 @@ export const TransactionsTab = () => {
             {/* Account / Card Select */}
             <div className="space-y-2">
               <label className="text-[10px] font-black uppercase tracking-wider text-[var(--text-4)]">Card & Account</label>
-              <select
-                value={selectedCard}
-                onChange={(e) => setSelectedCard(e.target.value)}
-                className="input-field text-xs py-3 w-full cursor-pointer"
-              >
+              <select value={selectedCard} onChange={(e) => setSelectedCard(e.target.value)} className="input-field text-xs py-3 w-full cursor-pointer">
                 <option value="all">All Cards & Accounts</option>
                 {cards.map(c => (
                   <option key={c.id} value={c.id}>{c.name} (•{c.masked})</option>
@@ -1208,11 +956,7 @@ export const TransactionsTab = () => {
             {/* Category Select */}
             <div className="space-y-2">
               <label className="text-[10px] font-black uppercase tracking-wider text-[var(--text-4)]">Category</label>
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="input-field text-xs py-3 w-full cursor-pointer"
-              >
+              <select value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)} className="input-field text-xs py-3 w-full cursor-pointer">
                 <option value="all">All Categories</option>
                 {categories.map(c => (
                   <option key={c.id} value={c.id}>{c.label}</option>
@@ -1220,47 +964,28 @@ export const TransactionsTab = () => {
               </select>
             </div>
 
-            {/* Date Range Section */}
-            <div className="space-y-2">
-              <label className="text-[10px] font-black uppercase tracking-wider text-[var(--text-4)]">Date Filter ({dateFilter.label})</label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {['2024', '2025', '2026'].map(y => (
-                  <button
-                    key={y}
-                    onClick={() => {
-                      const currentMonthName = MONTHS.find(m => m.val === dateFilter.month)?.label.slice(0, 3) || 'Sep';
-                      setDateFilter({ mode: 'month', year: y, month: dateFilter.month, startDate: '', endDate: '', label: `${currentMonthName} ${y}` });
-                    }}
-                    className={`py-2 rounded-xl text-xs font-bold cursor-pointer ${
-                      dateFilter.year === y && dateFilter.mode !== 'custom' ? 'bg-[#8B5CF6] text-white' : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-2)]'
-                    }`}
-                  >
-                    {y}
-                  </button>
-                ))}
+            {/* Custom Date Range Filter Section (Mobile) */}
+            <div className="space-y-3 pt-2 border-t border-[var(--border)]">
+              <label className="text-[10px] font-black uppercase tracking-wider text-[var(--text-4)]">Custom Date Range Filter ({dateFilter.label})</label>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[9px] text-[var(--text-4)] block mb-1">Start Date</label>
+                  <input type="date" value={dateFilter.startDate} onChange={(e) => setDateFilter(prev => ({ ...prev, startDate: e.target.value }))} className="input-field text-xs py-2 font-mono w-full" />
+                </div>
+                <div>
+                  <label className="text-[9px] text-[var(--text-4)] block mb-1">End Date</label>
+                  <input type="date" value={dateFilter.endDate} onChange={(e) => setDateFilter(prev => ({ ...prev, endDate: e.target.value }))} className="input-field text-xs py-2 font-mono w-full" />
+                </div>
               </div>
-              <div className="grid grid-cols-4 gap-1.5 pt-1">
-                {MONTHS.map(m => (
-                  <button
-                    key={m.val}
-                    onClick={() => {
-                      setDateFilter({ mode: 'month', year: dateFilter.year, month: m.val, startDate: '', endDate: '', label: `${m.label.slice(0, 3)} ${dateFilter.year}` });
-                    }}
-                    className={`py-2 rounded-xl text-[11px] font-semibold cursor-pointer ${
-                      dateFilter.month === m.val && dateFilter.mode === 'month' ? 'bg-[#8B5CF6] text-white' : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-2)]'
-                    }`}
-                  >
-                    {m.label.slice(0, 3)}
-                  </button>
-                ))}
-              </div>
+              <button onClick={() => {
+                if (dateFilter.startDate || dateFilter.endDate) {
+                  setDateFilter(prev => ({ ...prev, mode: 'custom', label: `${prev.startDate || 'Start'} to ${prev.endDate || 'Now'}` }));
+                }
+              }} className="w-full py-2 rounded-xl text-xs font-bold bg-[#8B5CF6] text-white cursor-pointer shadow-sm">Apply Custom Range</button>
             </div>
 
             <div className="pt-3 border-t border-[var(--border)]">
-              <button
-                onClick={() => setShowMobileFilterModal(false)}
-                className="w-full py-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg cursor-pointer"
-              >
+              <button onClick={() => setShowMobileFilterModal(false)} className="w-full py-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg cursor-pointer">
                 Apply Filters ({filtered.length} matches)
               </button>
             </div>
@@ -1268,137 +993,49 @@ export const TransactionsTab = () => {
         </div>
       )}
 
-      {/* 5. Slide-Over Merchant & Receipt Detail Drawer */}
-      {drawerTx && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end animate-in fade-in duration-200">
-          <div className="w-full max-w-md bg-[var(--app-bg-2)] border-l border-[var(--border-strong)] h-full overflow-y-auto p-6 space-y-6 shadow-2xl animate-in slide-in-from-right duration-300">
-            <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white font-black text-base flex items-center justify-center shadow-md">
-                  {drawerTx.description?.[0] || 'M'}
-                </div>
-                <div>
-                  <h3 className="font-bold text-base text-[var(--text-1)]">{drawerTx.description}</h3>
-                  <p className="text-xs font-mono text-emerald-400 font-bold">{formatMoney(drawerTx.amount, 2)}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setDrawerTx(null)}
-                className="p-2 rounded-full bg-[var(--surface-2)] text-[var(--text-2)] hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Merchant Analytics Insight */}
-            <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 space-y-2">
-              <div className="flex items-center gap-2 text-indigo-400 text-xs font-bold">
-                <Sparkles className="w-4 h-4" />
-                <span>Merchant Intelligence</span>
-              </div>
-              <p className="text-xs text-[var(--text-2)] leading-relaxed">
-                Total spent at <strong>{drawerTx.description}</strong> this year: <span className="font-mono font-bold text-[var(--text-1)]">$840.00</span> across 12 visits. Average ticket: $70.00.
-              </p>
-            </div>
-
-            {drawerTx.isRecurring && (
-              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3">
-                <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1">
-                  <p className="font-bold text-amber-400">Subscription Price Alert</p>
-                  <p className="text-[var(--text-2)]">This recurring charge increased by $2.00 (+14%) compared to Q2 historical billing.</p>
-                </div>
-              </div>
-            )}
-
-            {/* Receipt Dropzone */}
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-[var(--text-2)]">Receipt Attachment</label>
-              <div className="border-2 border-dashed border-[var(--border-strong)] rounded-2xl p-6 text-center bg-[var(--surface-2)]/50 hover:border-emerald-500/50 transition-colors cursor-pointer">
-                <FileText className="w-8 h-8 mx-auto mb-2 text-[var(--text-3)]" />
-                <p className="text-xs font-bold text-[var(--text-1)]">Drop receipt PDF or image here</p>
-                <p className="text-[10px] text-[var(--text-4)] mt-0.5">Supports PNG, JPG, PDF up to 15MB</p>
-              </div>
-            </div>
-
-            {/* Notes / Memo */}
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-[var(--text-2)]">Notes & Memo</label>
-              <textarea
-                rows={3}
-                placeholder="Add contextual memo, project code, or reimbursement tags..."
-                className="input-field text-xs resize-none"
-                defaultValue={drawerTx.memo || ''}
-              />
-            </div>
-
-            <div className="pt-4 border-t border-[var(--border)] flex justify-end gap-3">
-              <button
-                onClick={() => setDrawerTx(null)}
-                className="btn-primary text-xs px-5 py-2.5"
-              >
-                Save Changes
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Transaction Modal */}
+      {/* Comprehensive Edit Transaction Modal */}
       {editingTx && (
         <div className="fixed inset-0 z-[99999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="card p-6 bg-[var(--surface)] border border-[var(--border)] max-w-md w-full space-y-4 shadow-2xl animate-in zoom-in-95 duration-200">
+          <div className="card p-6 bg-[var(--surface)] border border-[var(--border)] max-w-lg w-full space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <div>
-                <h3 className="font-bold text-sm text-[var(--text-1)]">Edit transaction</h3>
-                <p className="text-xs text-[var(--text-3)]">Update merchant, amount, category or date</p>
+                <h3 className="font-bold text-sm text-[var(--text-1)]">Edit Transaction Details</h3>
+                <p className="text-xs text-[var(--text-3)]">Update merchant, amount, category, card, and tracking rules</p>
               </div>
               <button onClick={() => setEditingTx(null)} className="p-1.5 rounded-lg bg-[var(--surface-2)] text-[var(--text-2)] hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSaveEditTx} className="space-y-4">
+              {/* Merchant Intelligence Analytics Widget */}
+              <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 space-y-1.5">
+                <div className="flex items-center gap-2 text-indigo-400 text-xs font-bold">
+                  <Sparkles className="w-4 h-4" />
+                  <span>Merchant Intelligence & Habit Analytics</span>
+                </div>
+                <p className="text-xs text-[var(--text-2)] leading-relaxed">
+                  Total spent at <strong>{editDesc || 'this merchant'}</strong>: <span className="font-mono font-bold text-[var(--text-1)]">{formatMoney(merchantIntelligence.totalSpend, 2)}</span> across <span className="font-mono font-bold text-[var(--text-1)]">{merchantIntelligence.count}</span> visits. Average ticket: <span className="font-mono font-bold text-[var(--text-1)]">{formatMoney(merchantIntelligence.avg, 2)}</span>.
+                </p>
+              </div>
+
               <div>
                 <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Description / Merchant</label>
-                <input
-                  type="text"
-                  required
-                  value={editDesc}
-                  onChange={(e) => setEditDesc(e.target.value)}
-                  className="input-field text-xs w-full"
-                />
+                <input type="text" required value={editDesc} onChange={(e) => setEditDesc(e.target.value)} className="input-field text-xs w-full" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Amount ($)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={editAmount}
-                    onChange={(e) => setEditAmount(e.target.value)}
-                    className="input-field text-xs font-mono font-bold w-full"
-                  />
+                  <input type="number" step="0.01" required value={editAmount} onChange={(e) => setEditAmount(e.target.value)} className="input-field text-xs font-mono font-bold w-full" />
                 </div>
                 <div>
                   <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Date</label>
-                  <input
-                    type="date"
-                    required
-                    value={editDate}
-                    onChange={(e) => setEditDate(e.target.value)}
-                    className="input-field text-xs font-mono w-full"
-                  />
+                  <input type="date" required value={editDate} onChange={(e) => setEditDate(e.target.value)} className="input-field text-xs font-mono w-full" />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Category</label>
-                  <select
-                    value={editCategoryId}
-                    onChange={(e) => setEditCategoryId(e.target.value)}
-                    className="input-field text-xs cursor-pointer w-full"
-                  >
+                  <select value={editCategoryId} onChange={(e) => setEditCategoryId(e.target.value)} className="input-field text-xs cursor-pointer w-full">
                     <option value="">Select category...</option>
                     {categories.map(c => (
                       <option key={c.id} value={c.id}>{c.label}</option>
@@ -1407,39 +1044,50 @@ export const TransactionsTab = () => {
                 </div>
                 <div>
                   <label className="text-xs font-medium text-[var(--text-3)] block mb-1">Card / Account</label>
-                  <select
-                    value={editCardId}
-                    onChange={(e) => setEditCardId(e.target.value)}
-                    className="input-field text-xs cursor-pointer w-full"
-                  >
+                  <select value={editCardId} onChange={(e) => setEditCardId(e.target.value)} className="input-field text-xs cursor-pointer w-full">
                     <option value="">💵 Cash / Wallet (No card)</option>
                     {cards.map(card => (
-                      <option key={card.id} value={card.id}>{card.name} (•{card.masked})</option>
+                      <option key={card.id} value={card.id}>{card.name} (•{card.masked || card.mask || '0000'})</option>
                     ))}
                   </select>
                 </div>
               </div>
-              <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border)]">
-                <button
-                  type="button"
-                  onClick={() => setEditingTx(null)}
-                  className="btn-secondary px-4 py-2 text-xs font-medium cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn-primary px-4 py-2 text-xs font-medium cursor-pointer"
-                >
-                  Save changes
-                </button>
+
+              {/* Toggles */}
+              <div className="space-y-2 pt-2 border-t border-[var(--border)]">
+                <label className="text-xs font-bold text-[var(--text-2)]">Transaction Flags & Rules</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] cursor-pointer text-xs font-semibold text-[var(--text-1)]">
+                    <input type="checkbox" checked={editIsTaxDeductible} onChange={(e) => setEditIsTaxDeductible(e.target.checked)} className="rounded accent-[#8B5CF6]" />
+                    <span>Tax Deductible</span>
+                  </label>
+                  <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] cursor-pointer text-xs font-semibold text-[var(--text-1)]">
+                    <input type="checkbox" checked={editIsRecurring} onChange={(e) => setEditIsRecurring(e.target.checked)} className="rounded accent-[#8B5CF6]" />
+                    <span>Recurring / SaaS</span>
+                  </label>
+                  <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] cursor-pointer text-xs font-semibold text-[var(--text-1)]">
+                    <input type="checkbox" checked={editIsExcluded} onChange={(e) => setEditIsExcluded(e.target.checked)} className="rounded accent-[#8B5CF6]" />
+                    <span>Exclude from Totals</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Notes / Memo */}
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[var(--text-3)] block">Notes & Memo</label>
+                <textarea rows={2} placeholder="Add reimbursement tags, project code, or personal notes..." value={editMemo} onChange={(e) => setEditMemo(e.target.value)} className="input-field text-xs resize-none w-full" />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border)]">
+                <button type="button" onClick={() => setEditingTx(null)} className="btn-secondary px-4 py-2 text-xs font-medium cursor-pointer">Cancel</button>
+                <button type="submit" className="btn-primary px-4 py-2 text-xs font-medium cursor-pointer">Save changes</button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* 4. Split Transaction Modal */}
+      {/* Split Transaction Modal */}
       {splitModalTx && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="card w-full max-w-lg p-6 bg-[var(--surface)] border border-[var(--border-strong)] rounded-2xl shadow-2xl space-y-5">
@@ -1494,7 +1142,7 @@ export const TransactionsTab = () => {
               <button
                 onClick={() => {
                   setSplitModalTx(null);
-                  alert('Transaction successfully split!');
+                  showToast('Transaction successfully split!', 'success');
                 }}
                 className="btn-primary text-xs px-5 py-2"
               >

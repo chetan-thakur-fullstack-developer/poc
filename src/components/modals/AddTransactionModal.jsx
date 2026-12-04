@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext.jsx';
 
+/**
+ * AddTransactionModal component allows users to record new income, expense, or transfer
+ * transactions with category mapping, payment source account selection, and notes/memo.
+ */
 export const AddTransactionModal = () => {
-  const { modals, closeModal, addTransaction, expensesData, currentCurrency } = useApp();
+  const { modals, closeModal, addTransaction, expensesData, linkedAccounts, currentCurrency } = useApp();
 
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
@@ -10,13 +14,38 @@ export const AddTransactionModal = () => {
   const [cardId, setCardId] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [isRecurring, setIsRecurring] = useState(false);
+  const [memo, setMemo] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const categories = expensesData?.categories || [];
+  /**
+   * Unified list of cards and accounts available for transaction payment sources,
+   * combining linked accounts from the Accounts tab and legacy expense cards.
+   */
+  const cards = useMemo(() => {
+    const linked = linkedAccounts || [];
+    const expenseCards = expensesData?.cards || [];
+    const formattedLinked = linked.map(a => ({
+      id: a.id,
+      name: a.name,
+      masked: a.mask || a.masked || '0000',
+      type: a.type
+    }));
+    const map = new Map();
+    [...formattedLinked, ...expenseCards].forEach(c => {
+      if (c && c.id) map.set(c.id, c);
+    });
+    return Array.from(map.values());
+  }, [linkedAccounts, expensesData?.cards]);
 
   if (!modals.addTx) return null;
 
-  const categories = expensesData?.categories || [];
-  const cards = expensesData?.cards || [];
-
+  /**
+   * Handles submission of a new transaction, mapping it to the selected category,
+   * payment source account, and memo notes, and pushing it to global state and Supabase.
+   *
+   * @param {React.FormEvent} e - Form submission event
+   */
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!description || !amount || isSubmitting) return;
@@ -30,7 +59,8 @@ export const AddTransactionModal = () => {
         cardId: cardId || 'cash',
         source: cardId ? (cards.find(c => c.id === cardId)?.name || 'Card') : 'Cash',
         date,
-        isRecurring
+        isRecurring,
+        memo
       });
 
       closeModal('addTx');
@@ -38,6 +68,7 @@ export const AddTransactionModal = () => {
       setAmount('');
       setCardId('');
       setCategoryId('');
+      setMemo('');
     } finally {
       setIsSubmitting(false);
     }
@@ -135,6 +166,20 @@ export const AddTransactionModal = () => {
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* Notes / Memo */}
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--text-2)] mb-1">
+              Notes & Memo
+            </label>
+            <textarea
+              rows={2}
+              placeholder="Add reimbursement tags, project code, or personal notes..."
+              value={memo}
+              onChange={(e) => setMemo(e.target.value)}
+              className="input-field text-xs resize-none w-full"
+            />
           </div>
 
           <div className="flex items-center gap-2 pt-1">

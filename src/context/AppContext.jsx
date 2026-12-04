@@ -460,7 +460,10 @@ export const AppProvider = ({ children }) => {
               cardId: t.card_id,
               categoryId: t.category_id,
               date: t.date,
-              isRecurring: Boolean(t.is_recurring)
+              isRecurring: Boolean(t.is_recurring),
+              isTaxDeductible: Boolean(t.tax_deductible),
+              memo: t.memo || '',
+              isExcluded: Boolean(t.is_excluded)
             })));
           } else {
             setTransactions([]);
@@ -1245,12 +1248,47 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  // Merchant Auto-Categorization Rules State
+  const [merchantRules, setMerchantRules] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`ew_user_${user?.id || 'real'}_merchant_rules`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const key = `ew_user_${user?.id || 'real'}_merchant_rules`;
+      localStorage.setItem(key, JSON.stringify(merchantRules));
+    } catch (_) {}
+  }, [merchantRules, user?.id]);
+
+  /**
+   * Saves a merchant auto-categorization rule.
+   *
+   * @param {string} merchantName - The merchant or description name
+   * @param {string} categoryId - The category ID to auto-assign
+   */
+  const saveMerchantRule = (merchantName, categoryId) => {
+    if (!merchantName || !categoryId) return;
+    const key = merchantName.trim().toLowerCase();
+    setMerchantRules(prev => ({ ...prev, [key]: categoryId }));
+  };
+
   // Transaction operations
   const addTransaction = async (newTx) => {
+    const rawDesc = (newTx.description || '').trim();
+    const lookupKey = rawDesc.toLowerCase();
+    const rules = merchantRules || {};
+    const autoCatId = rules[lookupKey];
+
     const tx = {
       ...newTx,
       id: newTx.id || `tx_${Date.now()}`,
-      date: newTx.date || new Date().toISOString().slice(0, 10)
+      date: newTx.date || new Date().toISOString().slice(0, 10),
+      categoryId: autoCatId || newTx.categoryId
     };
 
     setTransactions(prev => [tx, ...prev]);
@@ -1265,7 +1303,10 @@ export const AppProvider = ({ children }) => {
         card_id: tx.cardId,
         category_id: tx.categoryId,
         date: tx.date,
-        is_recurring: Boolean(tx.isRecurring)
+        is_recurring: Boolean(tx.isRecurring),
+        memo: tx.memo || '',
+        tax_deductible: Boolean(tx.isTaxDeductible),
+        is_excluded: Boolean(tx.isExcluded)
       };
       if (!navigator.onLine) {
         enqueueMutation({ table: 'transactions', operation: 'upsert', payload });
@@ -1276,16 +1317,77 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  /**
+   * Deletes a transaction by ID from state, localStorage, and synchronizes with Supabase.
+   *
+   * @param {string} id - The transaction ID to delete
+   */
   const deleteTransaction = async (id) => {
     setTransactions(prev => prev.filter(t => t.id !== id));
-    showToast('Transaction deleted', 'info');
+    showToast('Transaction deleted successfully', 'success');
 
-    if (user?.id && !isDemoUser && isSupabaseConfigured() && supabase) {
+    const userId = user?.id || (isDemoUser ? '00000000-0000-0000-0000-000000000000' : null);
+    if (userId && !isDemoUser && isSupabaseConfigured() && supabase) {
       if (!navigator.onLine) {
-        enqueueMutation({ table: 'transactions', operation: 'delete', payload: { id, user_id: user.id } });
+        enqueueMutation({ table: 'transactions', operation: 'delete', payload: { id, user_id: userId } });
         showToast('Transaction deleted locally. Deletion queued for offline sync.', 'info');
       } else {
-        supabase.from('transactions').delete().eq('id', id).eq('user_id', user.id).catch(() => {});
+        try {
+          const { error } = await supabase.from('transactions').delete().eq('id', id).eq('user_id', userId);
+          if (error) {
+            console.error('Supabase transaction delete error:', error);
+            showToast('Deleted locally, but cloud delete warning: ' + (error.message || JSON.stringify(error)), 'warning');
+          }
+        } catch (err) {
+          console.error('Supabase transaction delete exception:', err);
+        }
+      }
+    }
+  };
+
+  /**
+   * Updates an existing transaction in state, localStorage, and synchronizes real-time with Supabase.
+   *
+   * @param {Object} updatedTx - The updated transaction object
+   */
+  const updateTransaction = async (updatedTx) => {
+    const tx = {
+      ...updatedTx,
+      id: updatedTx.id,
+      date: updatedTx.date || new Date().toISOString().slice(0, 10),
+      amount: Number(updatedTx.amount) || 0
+    };
+
+    setTransactions(prev => prev.map(t => t.id === tx.id ? tx : t).sort((a, b) => new Date(b.date) - new Date(a.date)));
+    showToast('Transaction updated successfully', 'success');
+
+    const userId = user?.id || (isDemoUser ? '00000000-0000-0000-0000-000000000000' : null);
+    if (userId && isSupabaseConfigured() && supabase) {
+      const payload = {
+        id: tx.id,
+        user_id: userId,
+        amount: tx.amount,
+        description: tx.description,
+        card_id: tx.cardId,
+        category_id: tx.categoryId,
+        date: tx.date,
+        is_recurring: Boolean(tx.isRecurring),
+        memo: tx.memo || '',
+        tax_deductible: Boolean(tx.isTaxDeductible),
+        is_excluded: Boolean(tx.isExcluded)
+      };
+      if (!navigator.onLine) {
+        enqueueMutation({ table: 'transactions', operation: 'upsert', payload });
+        showToast('Transaction updated offline. Queued for sync.', 'info');
+      } else {
+        supabase.from('transactions').upsert(payload).then(({ error }) => {
+          if (error) {
+            console.error('Supabase transaction update error:', error);
+            showToast('Failed to sync transaction update to cloud', 'warning');
+          }
+        }).catch(err => {
+          console.error('Supabase transaction update exception:', err);
+        });
       }
     }
   };
@@ -1606,7 +1708,10 @@ export const AppProvider = ({ children }) => {
         pushNotification,
         clearNotifications,
         addTransaction,
+        updateTransaction,
         deleteTransaction,
+        merchantRules,
+        saveMerchantRule,
         updatePortfolioYear,
         updateFullPortfolioYear,
         setPortfolioCategories,
